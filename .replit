@@ -19,3 +19,6 @@ externalPort = 80
 
 [userenv.production]
 APP_ORIGIN = "https://macrosignalst.replit.app"
+
+[nix]
+channel = "stable-25_05"
