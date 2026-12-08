@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {createStore} from './store.mjs';
 import {validatedPatch,restorePreferences} from '../core/settings.cjs';
 import {fetchMetric} from '../core/providers.mjs';
-import {dueIds} from '../core/freshness.mjs';
+import {automaticIds} from '../core/freshness.mjs';
 import {parseSeriesCSV,exportCSV} from '../core/series.mjs';
 const readJSON=async p=>JSON.parse(await readFile(new URL(p,import.meta.url),'utf8'));
 const catalogue=await readJSON('../data/catalogue.json'),sources=await readJSON('../data/sources.json');
@@ -30,12 +30,13 @@ export async function createApp({env=process.env,fetcher=fetch,store:givenStore}
   const authenticated=req=>{const token=(req.headers.cookie||'').split('; ').find(v=>v.startsWith(cookieName+'='))?.slice(cookieName.length+1)||'';const [expires,sig]=token.split('.');return /^\d+$/.test(expires||'')&&Number(expires)>Date.now()&&Number(expires)<Date.now()+8*86400000&&!!sig&&equal(sig,signature(expires));};
   let attempts=0,attemptWindow=Date.now(),workers=0,autoRunning=false,closed=false;
   const refreshAttempts=new Map(),inFlight=new Set();
+  const shutdown=new AbortController();
   async function runAutoRefresh(){
     if(closed||autoRunning)return;
     autoRunning=true;
     try{
-      const {state,cache}=await store.snapshot();if(!state.autoRefresh)return;
-      for(const id of dueIds(catalogue,state.selected,cache,refreshAttempts)){
+      const {state,cache}=await store.snapshot();
+      for(const id of automaticIds(catalogue,state,cache,refreshAttempts)){
         if(closed)break;
         if(inFlight.has(id))continue;
         try{await api('refresh-one',{id});}catch(e){console.warn(`Auto-refresh ${id}: ${e.message}`);}
@@ -47,15 +48,16 @@ export async function createApp({env=process.env,fetcher=fetch,store:givenStore}
   const send=(res,status,data,type='application/json')=>{res.writeHead(status,{'Content-Type':type});res.end(type==='application/json'?JSON.stringify(data):data);};
   const api=async(name,arg)=>{
     if(name==='fmp-check')return fmp.inspect();
-    if(name==='bootstrap'){const snapshot=await store.snapshot();if(snapshot.state.autoRefresh)setTimeout(runAutoRefresh,0).unref();return {catalogue,sources,...snapshot,state:restorePreferences(snapshot.state,defaults),hasKey:!!env.FRED_API_KEY,secureVault:false,warnings:store.warnings,version:'0.2.0-web',platform:'web'};}
+    if(name==='bootstrap'){const snapshot=await store.snapshot();setTimeout(runAutoRefresh,0).unref();return {catalogue,sources,...snapshot,state:restorePreferences(snapshot.state,defaults),hasKey:!!env.FRED_API_KEY,secureVault:false,warnings:store.warnings,version:'0.2.0-web',platform:'web'};}
     if(name==='save'){const state=await store.update(validatedPatch(arg));if(arg?.autoRefresh)setTimeout(runAutoRefresh,0).unref();return state;}
     if(name==='refresh-one'){
-      const def=catalogue.find(k=>k.id===arg?.id);if(!def||!['fred','multpl','ssga','bundesbank','ecb','fmp'].includes(def.adapter))throw Error('This KPI requires CSV import.');
+      const def=catalogue.find(k=>k.id===arg?.id);if(!def||!['fred','multpl','ssga','tacirler-cds','bundesbank','ecb','fmp'].includes(def.adapter))throw Error('This KPI requires CSV import.');
       if(inFlight.has(def.id))throw Error('This indicator is already refreshing.');inFlight.add(def.id);
       try{
       const {state,cache}=await store.snapshot();
       if(['user-first-release','import-revised'].includes(cache[def.id]?.historyQuality))throw Error('Imported history is preserved. Remove it or select a different series.');
-      const series=def.adapter==='fmp'?await fmpKpis.fetchMetric(def,{previousSeries:cache[def.id],mode:state.mode}).catch(error=>({...cache[def.id],id:def.id,observations:cache[def.id]?.observations||[],historyQuality:cache[def.id]?.historyQuality||'latest-revised',source:'Financial Modeling Prep · '+def.symbol,sourceUrl:def.url,unit:def.unit,frequency:def.frequency,retrievedAt:new Date().toISOString(),missing:0,coverageStatus:'unavailable',coverageNote:error.message+' Cached observations, if any, are preserved.',providerWarning:error.message})):await fetchMetric(def,{previousSeries:cache[def.id],mode:state.mode,apiKey:env.FRED_API_KEY||'',fetcher,signal:AbortSignal.timeout(55000)},new Map());
+      const series=def.adapter==='fmp'?await fmpKpis.fetchMetric(def,{previousSeries:cache[def.id],mode:state.mode}).catch(error=>({...cache[def.id],id:def.id,observations:cache[def.id]?.observations||[],historyQuality:cache[def.id]?.historyQuality||'latest-revised',source:'Financial Modeling Prep · '+def.symbol,sourceUrl:def.url,unit:def.unit,frequency:def.frequency,retrievedAt:new Date().toISOString(),missing:0,coverageStatus:'unavailable',coverageNote:error.message+' Cached observations, if any, are preserved.',providerWarning:error.message})):await fetchMetric(def,{previousSeries:cache[def.id],mode:state.mode,apiKey:env.FRED_API_KEY||'',fetcher,signal:AbortSignal.any([shutdown.signal,AbortSignal.timeout(55000)])},new Map());
+      if(closed)throw Error('Server is shutting down.');
       await store.putSeries(def.id,series);if(series.coverageStatus==='unavailable')throw Error(series.providerWarning);await store.update({lastRefresh:new Date().toISOString()});return series;
       }finally{refreshAttempts.set(def.id,Date.now());inFlight.delete(def.id);}
     }
@@ -116,7 +118,7 @@ export async function createApp({env=process.env,fetcher=fetch,store:givenStore}
   });
   server.requestTimeout=120000;server.headersTimeout=15000;
   const timer=setInterval(runAutoRefresh,60000);timer.unref();
-  return {server,close:async()=>{closed=true;clearInterval(timer);server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await store.close();}};
+  return {server,close:async()=>{closed=true;shutdown.abort();clearInterval(timer);server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await store.close();}};
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)){
   const {server}=await createApp();server.listen(Number(process.env.PORT||3000),'0.0.0.0',()=>console.log('MacroSignals web server ready.'));

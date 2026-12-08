@@ -214,5 +214,17 @@
     "url": "https://www.worldgovernmentbonds.com/cds-historical-data/turkey/5-year/",
     "note": "Terms page is primarily a privacy policy; no public machine-use license or documented API located. Site reserves rights and credits other vendors. Obtain written permission before ingestion.",
     "priceDate": "2026-11-28"
+  },
+  {
+    "id": "tacirler-cds",
+    "name": "Tacirler Yatırım · Türkiye five-year CDS",
+    "kind": "free",
+    "annualCost": "Public daily bulletin",
+    "coverage": "Dated morning CDS premium in basis points",
+    "integration": "Automatic hourly check of daily market reports",
+    "chrome": "No sign-in required",
+    "url": "https://tacirler.com.tr/arastirma/tum-bultenler/",
+    "note": "Reported morning observation, not an official closing settlement. Publication may pause on holidays.",
+    "priceDate": "2026-12-08"
   }
 ]

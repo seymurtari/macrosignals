@@ -9,7 +9,8 @@ import {createStore} from '../web/store.mjs';
 import {fixture} from './fixtures.mjs';
 import {PGlite} from '@electric-sql/pglite';
 const password='test-only-long-workspace-password-123';
-const start=async env=>{const app=await createApp({env});await new Promise(r=>app.server.listen(0,'127.0.0.1',r));return {...app,url:`http://127.0.0.1:${app.server.address().port}`};};
+const bulletinFixture=async url=>new Response(url.endsWith('/')?'<a href="/gunluk-bulten--123">Daily</a>':'<h2>07.12.2025</h2><h1>Günlük Bülten</h1>Türkiye 5 yıl vadeli CDS primleri güne 293 baz puandan başlıyor.');
+const start=async env=>{const app=await createApp({env,fetcher:bulletinFixture});await new Promise(r=>app.server.listen(0,'127.0.0.1',r));return {...app,url:`http://127.0.0.1:${app.server.address().port}`};};
 const login=async app=>{const r=await fetch(app.url+'/login',{method:'POST',headers:{Origin:app.url,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({password}),redirect:'manual'});assert.equal(r.status,303);return r.headers.get('set-cookie').split(';')[0];};
 const rpc=async(app,cookie,name,arg=null,origin=app.url)=>fetch(app.url+'/api/'+name,{method:'POST',headers:{Origin:origin,Cookie:cookie,'Content-Type':'application/json'},body:JSON.stringify(arg)});
 test('Web authentication protects assets and data; imports/settings survive restart; browser bridge renders grouped catalogue',async()=>{
@@ -40,6 +41,13 @@ test('Web authentication protects assets and data; imports/settings survive rest
   const imported=await (await rpc(app,cookie,'import',{id:'1',text:'date,value\n2006-01-01,4.5\n2026-01-01,4.1',firstRelease:false})).json();assert.equal(imported.result.observations.length,2);
   assert.match((await (await rpc(app,cookie,'export-series','1')).json()).result,/2006-01-01/);
   const snapshot=await (await rpc(app,cookie,'bootstrap')).json();assert.equal(snapshot.result.state.trend.window,240);assert.equal(snapshot.result.platform,'web');assert.ok(!JSON.stringify(snapshot).includes(password));
+  let cds;
+  for(let attempt=0;attempt<50&&!cds;attempt++){
+    const view=await (await rpc(app,cookie,'bootstrap')).json();
+    cds=view.result.cache['tr-cds-5y-usd'];
+    if(!cds)await new Promise(resolve=>setTimeout(resolve,20));
+  }
+  assert.equal(cds?.observations.at(-1).value,293);
   const oldUrl=app.url;await app.close();app=await start(env);const cookie2=await login(app);
   const reopened=await (await rpc(app,cookie2,'bootstrap')).json();assert.deepEqual(reopened.result.state.selected,['1','13']);assert.equal(reopened.result.cache['1'].observations.length,2);
   const html=await (await fetch(app.url,{headers:{Cookie:cookie2}})).text();assert.match(html,/connect-src 'self'/);

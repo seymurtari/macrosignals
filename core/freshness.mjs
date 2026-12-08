@@ -1,3 +1,4 @@
+import {CDS_ID} from './turkey-cds.mjs';
 import {DAY,validDate} from './series.mjs';
 import {TREASURY_FIELDS} from './treasury.mjs';
 
@@ -5,29 +6,24 @@ const imported=s=>['user-first-release','import-revised'].includes(s?.historyQua
 export function refreshableIds(catalogue,selected,cache){
   return [...new Set([...selected,'market','recession'])].filter(id=>{
     const def=catalogue.find(k=>k.id===id);
-    return def&&['fred','multpl','ssga','bundesbank','ecb','fmp'].includes(def.adapter)&&!imported(cache[id]);
+    return def&&['fred','multpl','ssga','tacirler-cds','bundesbank','ecb','fmp'].includes(def.adapter)&&!imported(cache[id]);
   });
 }
 export function dueIds(catalogue,selected,cache,attempts=new Map(),now=Date.now()){
   return refreshableIds(catalogue,selected,cache).filter(id=>{
+    if(id===CDS_ID)return now-Math.max(Date.parse(cache[id]?.retrievedAt)||0,attempts.get(id)||0)>=60*60_000;
     const last=Math.max(Date.parse(cache[id]?.retrievedAt||'')||0,attempts.get(id)||0);
     return now-last>=(TREASURY_FIELDS[id]?60:23*60)*60_000;
   });
 }
 export function observationStale(def,date,now=new Date()){
   if(!date)return true;
-  if(def.id==='tr-cds-5y-usd'){
-    // No verified ICE publication calendar/cutoff: warn after two completed UTC weekdays.
-    // Public holidays can cause a warning; this is not an assertion of provider failure.
+  if(def.id===CDS_ID){
     if(!validDate(date))return true;
-    const current=Date.parse(now.toISOString().slice(0,10)),last=Date.parse(date);
-    if(last>current)return true;
-    let missed=0;
-    for(let t=last+DAY;t<current;t+=DAY){
-      const weekday=new Date(t).getUTCDay();
-      if(weekday!==0&&weekday!==6&&++missed>=2)return true;
-    }
-    return false;
+    // The report gives a day, not a tick time. Use the start of that Istanbul day
+    // as a conservative age bound rather than extending freshness to 48 hours.
+    const age=now.getTime()-Date.parse(date+'T00:00:00+03:00');
+    return age<0||age>DAY;
   }
   if(!TREASURY_FIELDS[def.id])return now.getTime()-Date.parse(date)>def.freshnessDays*DAY;
   // At 5pm New York time a weekday's closing curve should usually be available.
@@ -39,4 +35,10 @@ export function observationStale(def,date,now=new Date()){
     const day=new Date(t).getUTCDay();if(day!==0&&day!==6&&(t<todayUTC||Number(parts.hour)>=17))return true;
   }
   return false;
+}
+
+export function automaticIds(catalogue,state,cache,attempts,now){
+  const selected=state.autoRefresh?state.selected:[];
+  const due=dueIds(catalogue,[CDS_ID,...selected],cache,attempts,now);
+  return state.autoRefresh?due:due.filter(id=>id===CDS_ID);
 }

@@ -33,7 +33,7 @@ async function refresh(ids){
     const apiKey=await readKey(),mode=store.state.mode;
     for(const id of unique){
       if(controller.signal.aborted)break;
-      const def=catalogue.find(k=>k.id===id);if(!['fred','multpl','ssga','bundesbank','ecb'].includes(def.adapter)){errors.push({id,error:'CSV import required; no direct connection.'});done++;continue;}
+      const def=catalogue.find(k=>k.id===id);if(!['fred','multpl','ssga','tacirler-cds','bundesbank','ecb'].includes(def.adapter)){errors.push({id,error:'CSV import required; no direct connection.'});done++;continue;}
       send({phase:'refresh',id,name:def.name,done,total:unique.length});
       try{const series=await fetchMetric(def,{mode,apiKey,previousSeries:store.cache[id],fetcher:net.fetch,signal:AbortSignal.any([controller.signal,AbortSignal.timeout(55000)])},componentCache);await store.putSeries(id,series);updated.push(id);}
       catch(e){errors.push({id,error:e.message});}
@@ -86,7 +86,7 @@ if(ownsWorkspace)app.whenReady().then(async()=>{
   });
   await createWindow();
   // Each cached series has its own retrieval time. The first check runs on open.
-  async function kickAuto(){if(!store.state.autoRefresh||activeRefresh)return;try{const {dueIds}=await coreModule('freshness.mjs');const ids=dueIds(catalogue,store.state.selected,store.cache,refreshAttempts);if(ids.length)send({phase:'updated',...await refresh(ids)});}catch(e){send({phase:'error',error:e.message});}}
+  async function kickAuto(){if(activeRefresh)return;try{const {automaticIds}=await coreModule('freshness.mjs');const ids=automaticIds(catalogue,store.state,store.cache,refreshAttempts);if(ids.length)send({phase:'updated',...await refresh(ids)});}catch(e){send({phase:'error',error:e.message});}}
   setTimeout(kickAuto,0).unref();
   const timer=setInterval(kickAuto,60000);timer.unref();
   app.on('activate',()=>{if(BrowserWindow.getAllWindows().length===0)createWindow();});

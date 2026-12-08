@@ -4500,21 +4500,21 @@
     "region": "Türkiye",
     "currency": "USD",
     "frequency": "daily",
-    "source": "Cbonds / ICE Data Derivatives (13873; USD contract to confirm) / entitled USD source",
-    "why": "Five-year sovereign credit default swap spread for USD-denominated protection on Turkish sovereign foreign debt, in basis points. Widening signals credit-risk repricing, not a literal default probability. Import an entitled, consistently defined daily series (not bond yields, percentages or upfront prices). This is a manual CSV connection: refresh by importing a complete updated history. Check freshness after two completed UTC weekdays without a newer observation; holidays can delay publication.",
+    "source": "Tacirler Yatırım · daily bulletin",
+    "why": "Five-year Türkiye sovereign CDS premium in basis points. The daily bulletin reports the morning market level. Higher values indicate higher quoted credit protection costs.",
     "series": [
-      "13873"
+      "Türkiye 5Y CDS"
     ],
     "transform": "level",
     "unit": "basis points",
     "lagDays": 1,
-    "freshnessDays": 5,
-    "adapter": "import",
+    "freshnessDays": 1,
+    "adapter": "tacirler-cds",
     "default": false,
-    "paidHint": true,
-    "rights": "Confirm contract currency, tenor, reference entity, quote convention, export, local/cloud storage, private display, backup and export rights in writing. Cbonds website automation is prohibited; no scraping, automatic API access or redistribution is enabled. Import only entitled data.",
-    "url": "https://cbonds.com/indexes/13873/",
+    "paidHint": false,
+    "rights": "Attributed morning market observation from the public Tacirler Yatırım daily bulletin. The report does not specify the currency or contractual terms of its underlying benchmark. Licensed CSV imports are kept separate.",
+    "url": "https://tacirler.com.tr/arastirma/tum-bultenler/",
     "feature": "level",
-    "historyNote": "World Government Bonds reports coverage from 2015-12-15; daily completeness, matching USD contract and reuse rights are not established. Cbonds 13873 is daily ICE Data Derivatives in bps; earliest available date and USD contract require confirmation. Actual imported dates only; no fabricated 20-year backfill."
+    "historyNote": "Checks hourly while running and on wake, even when untracked. Uses the report date for explicit morning quotes. Freshness expires 24 hours after the start of the quoted Istanbul date, a conservative bound for a morning quote. Older observations remain visible, including on weekends. History grows from actual dated bulletins."
   }
 ]

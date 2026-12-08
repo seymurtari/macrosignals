@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {parseSeriesCSV,exportCSV,historyCoverage,historyWindow,today,addDays} from '../core/series.mjs';
-import {observationStale,refreshableIds,dueIds} from '../core/freshness.mjs';
+import {automaticIds,observationStale,refreshableIds,dueIds} from '../core/freshness.mjs';
 const read=p=>JSON.parse(readFileSync(new URL(p,import.meta.url),'utf8'));
 const catalogue=read('../data/catalogue.json'), groups=read('../data/catalogue-groups.json'), sources=read('../data/sources.json');
 const id='tr-cds-5y-usd', def=catalogue.find(k=>k.id===id);
@@ -14,8 +14,8 @@ test('CDS is a unique opt-in USD five-year level indicator in the existing credi
   assert.equal(catalogue.filter(k=>k.rank===172).length,1);
   assert.equal(new Set(catalogue.map(k=>k.id)).size,catalogue.length);
   assert.equal(def.rank,172); assert.equal(def.currency,'USD'); assert.equal(def.frequency,'daily');
-  assert.equal(def.unit,'basis points'); assert.equal(def.transform,'level'); assert.equal(def.adapter,'import');
-  assert.equal(def.default,false); assert.equal(def.paidHint,true); assert.deepEqual(def.series,['13873']);
+  assert.equal(def.unit,'basis points'); assert.equal(def.transform,'level'); assert.equal(def.adapter,'tacirler-cds');
+  assert.equal(def.default,false); assert.equal(def.paidHint,false); assert.deepEqual(def.series,['Türkiye 5Y CDS']);
   assert.deepEqual(groups.filter(g=>g.ids.includes(id)).map(g=>g.id),['credit']);
   assert.equal(sources.filter(s=>s.id==='cbonds-cds').length,1);
   assert.equal(sources.filter(s=>s.id==='wgb-cds').length,1);
@@ -46,26 +46,31 @@ test('future observation and availability rejected; first release requires genui
   const p=parse('date,value,available_date\n2024-01-01,300,2024-01-02',{firstRelease:true});
   assert.equal(p.observations[0].availableDate,'2024-01-02');
 });
-test('freshness follows completed UTC weekdays, not last import time',()=>{
-  const friday='2024-05-03';
-  for(const day of ['2024-05-03','2024-05-04','2024-05-05','2024-05-06','2024-05-07'])assert.equal(observationStale(def,friday,now(day)),false,day);
-  assert.equal(observationStale(def,friday,now('2024-05-08')),true);
-  assert.equal(observationStale(def,'2024-05-06',now('2024-05-09')),true);
-  assert.equal(observationStale(def,'2024-05-08',now('2024-05-09')),false);
-  assert.equal(observationStale(def,undefined,now('2024-05-09')),true);
-  assert.equal(observationStale(def,'not-a-date',now('2024-05-09')),true);
-  assert.equal(observationStale(def,'2024-05-10',now('2024-05-09')),true);
+test('freshness uses the reported Istanbul day, independently of retrieval time',()=>{
+  assert.equal(observationStale(def,'2024-05-03',new Date('2024-05-03T21:00:00Z')),false);
+  assert.equal(observationStale(def,'2024-05-03',new Date('2024-05-03T21:00:01Z')),true);
+  for(const date of [undefined,'invalid','2024-05-10'])assert.equal(observationStale(def,date,now('2024-05-09')),true);
 });
-test('refresh scheduler never calls a non-entitled CDS source and preserves imported caches',()=>{
-  const time=Date.parse('2024-05-09T12:00:00Z');
-  for(const cache of [{},{[id]:{historyQuality:'import-revised',retrievedAt:'2024-01-01T12:00:00Z',observations:[{date:'2024-01-01',value:300}]}},{[id]:{historyQuality:'user-first-release'}}]){
-    const original=structuredClone(cache);
-    assert.ok(!refreshableIds(catalogue,[id,'2'],cache).includes(id));
-    assert.ok(!dueIds(catalogue,[id,'2'],cache,new Map(),time).includes(id));
-    assert.ok(dueIds(catalogue,[id,'2'],cache,new Map(),time).includes('2'));
-    assert.deepEqual(cache,original);
-  }
-  assert.ok(!refreshableIds(catalogue,['2'],{'2':{historyQuality:'import-revised'}}).includes('2'));
+test('CDS automatically refreshes even unselected and honours retry and import protection',()=>{
+  const time=Date.parse('2024-05-09T12:00Z'),state={selected:['2'],autoRefresh:false};
+  assert.deepEqual(automaticIds(catalogue,state,{},new Map(),time),[id]);
+  assert.deepEqual(automaticIds(catalogue,state,{},new Map([[id,time-3599999]]),time),[]);
+  for(const historyQuality of ['import-revised','user-first-release'])
+    assert.deepEqual(automaticIds(catalogue,state,{[id]:{historyQuality}},new Map(),time),[]);
+});
+test('provider reads only dated opening quotes, preserves history and does not advance stale dates',async()=>{
+  const {fetchTurkeyCds,readBulletin}=await import('../core/turkey-cds.mjs');
+  const bulletin='<h2>08.12.2025</h2><h1>Günlük Bülten</h1><p>Türkiye 5 yıl vadeli CDS primleri güne 293 baz puandan başlıyor.</p>';
+  assert.equal(readBulletin(bulletin.replace('güne','dün')),null);
+  assert.equal(readBulletin(bulletin.replace('08.12','31.02')),null);
+  assert.equal(readBulletin(bulletin.replace('5 yıl','10 yıl')),null);
+  const fetcher=async url=>new Response(url.endsWith('/')?'<a href="/gunluk-bulten--123">Bulletin</a>':bulletin);
+  const first=await fetchTurkeyCds(def,{fetcher});
+  assert.deepEqual(first.observations,[{date:'2025-12-08',value:293,availableDate:'2025-12-08'}]);
+  const previousSeries={...first,observations:[...first.observations,{date:'2025-12-09',value:294}]};
+  const repeat=await fetchTurkeyCds(def,{fetcher,previousSeries});
+  assert.deepEqual(repeat.observations,previousSeries.observations);
+  await assert.rejects(fetchTurkeyCds(def,{fetcher:async()=>new Response('maintenance'),previousSeries}),/No dated/);
 });
 test('ordinary CSV parsing and existing freshness thresholds remain unchanged',()=>{
   assert.equal(parseSeriesCSV('date,spread\n2024-01-01,-0.25',{indicatorId:'2'}).observations[0].value,-0.25);
