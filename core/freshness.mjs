@@ -1,4 +1,4 @@
-import {DAY} from './series.mjs';
+import {DAY,validDate} from './series.mjs';
 import {TREASURY_FIELDS} from './treasury.mjs';
 
 const imported=s=>['user-first-release','import-revised'].includes(s?.historyQuality);
@@ -16,6 +16,19 @@ export function dueIds(catalogue,selected,cache,attempts=new Map(),now=Date.now(
 }
 export function observationStale(def,date,now=new Date()){
   if(!date)return true;
+  if(def.id==='tr-cds-5y-usd'){
+    // No verified ICE publication calendar/cutoff: warn after two completed UTC weekdays.
+    // Public holidays can cause a warning; this is not an assertion of provider failure.
+    if(!validDate(date))return true;
+    const current=Date.parse(now.toISOString().slice(0,10)),last=Date.parse(date);
+    if(last>current)return true;
+    let missed=0;
+    for(let t=last+DAY;t<current;t+=DAY){
+      const weekday=new Date(t).getUTCDay();
+      if(weekday!==0&&weekday!==6&&++missed>=2)return true;
+    }
+    return false;
+  }
   if(!TREASURY_FIELDS[def.id])return now.getTime()-Date.parse(date)>def.freshnessDays*DAY;
   // At 5pm New York time a weekday's closing curve should usually be available.
   // Holidays can delay it, so the UI says "Check freshness", not "provider failed".

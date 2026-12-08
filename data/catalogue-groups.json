@@ -24,7 +24,8 @@
       "20",
       "21",
       "22",
-      "23"
+      "23",
+      "tr-cds-5y-usd"
     ]
   },
   {
@@ -293,6 +294,31 @@
       "fmp-tsm-receivablesGap",
       "fmp-tsm-capexCash",
       "fmp-tsm-priceFcf"
+    ]
+  },
+  {
+    "id": "fmp-ant",
+    "name": "ANT (Anthropic) · company indicators",
+    "description": "Nasdaq ANT; standalone FMP Starter candidates. Coverage checked on refresh; post-listing price windows, revised fundamentals only. Excluded from six-company breadth.",
+    "ids": [
+      "fmp-ant-revenueGrowth",
+      "fmp-ant-netMargin",
+      "fmp-ant-fcfMargin",
+      "fmp-ant-ma200",
+      "fmp-ant-epsRevision",
+      "fmp-ant-incomeGrowth",
+      "fmp-ant-cashConversion",
+      "fmp-ant-drawdown",
+      "fmp-ant-volatility",
+      "fmp-ant-operatingMarginChange",
+      "fmp-ant-grossMarginChange",
+      "fmp-ant-interestCoverage",
+      "fmp-ant-netDebtEbitda",
+      "fmp-ant-inventoryGap",
+      "fmp-ant-receivablesGap",
+      "fmp-ant-capexCash",
+      "fmp-ant-priceFcf",
+      "fmp-ant-closePrice"
     ]
   },
   {
