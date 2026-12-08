@@ -35,7 +35,7 @@ test('Four-page desktop UI preserves selections, handles refresh errors, renders
  assert.ok(yearTicks.length>=2);
  const range=document.querySelector('select[aria-label="Chart window"]');assert.equal(range.value,'240');
  assert.equal(document.querySelectorAll('.history-coverage-row').length,defaults.selected.length);
- const cards=[...document.querySelectorAll('[aria-label="Selected KPI details"] button')];
+ const cards=[...document.querySelectorAll('[aria-label="Selected KPI details"] button[aria-haspopup="dialog"]')];
  assert.equal(cards.length,defaults.selected.length);
  for(const card of cards){
   card.click();await waitFor(()=>document.querySelector('[role=dialog]'));
@@ -48,6 +48,19 @@ test('Four-page desktop UI preserves selections, handles refresh errors, renders
  range.value='60';range.dispatchEvent(new dom.window.Event('change',{bubbles:true}));await waitFor(()=>saved===1);
  range.value='240';range.dispatchEvent(new dom.window.Event('change',{bubbles:true}));await waitFor(()=>saved===2);
  assert.equal((await new LocalStore(dir,{}).init()).state.trend.window,240);
+ const tiles=()=>[...document.querySelectorAll('[data-tile-id]')];
+ const originalOrder=tiles().map(tile=>tile.dataset.tileId);
+ const handle=tiles()[0].querySelector('.tile-handle');
+ handle.setPointerCapture=()=>{};
+ document.elementFromPoint=()=>tiles()[2];
+ const pointerEvent=type=>Object.assign(new dom.window.MouseEvent(type,{bubbles:true,button:0}),{pointerId:1});
+ handle.dispatchEvent(pointerEvent('pointerdown'));
+ handle.dispatchEvent(pointerEvent('pointerup'));
+ const moved=[originalOrder[1],originalOrder[2],originalOrder[0],...originalOrder.slice(3)];
+ await waitFor(()=>saved===3);
+ assert.deepEqual(tiles().map(tile=>tile.dataset.tileId),moved);
+ assert.deepEqual((await new LocalStore(dir,{}).init()).state.selected,moved);
+ assert.equal(document.querySelector('[role=dialog]'),null);
  document.querySelector('.history-coverage-row').click();await waitFor(()=>document.querySelector('.detail-history'));
  assert.match(document.querySelector('.detail-history').textContent,/up to 20 years/);
  document.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await waitFor(()=>!document.querySelector('[role=dialog]'));
@@ -61,7 +74,7 @@ test('Four-page desktop UI preserves selections, handles refresh errors, renders
  const category=document.querySelector('select[aria-label="Filter category"]');category.value='housing';category.dispatchEvent(new dom.window.Event('change',{bubbles:true}));await waitFor(()=>document.querySelectorAll('.kpi-table .kpi-row').length===2);assert.match(document.querySelector('.group-header').textContent,/Housing & construction/);category.value='All categories';category.dispatchEvent(new dom.window.Event('change',{bubbles:true}));await waitFor(()=>document.querySelectorAll('.kpi-table .kpi-row').length===catalogue.filter(k=>k.rank>0).length);
  const original=store.state.selected.length;
  document.querySelector('input[aria-label="Track '+catalogue.find(k=>k.id==='5').name+'"]')?.click();
- await waitFor(()=>saved===3);assert.equal(store.state.selected.length,original+1);
+ await waitFor(()=>saved===4);assert.equal(store.state.selected.length,original+1);
  const reopened=await new LocalStore(dir,{}).init();assert.ok(reopened.state.selected.includes('5'));
  button('Analysis lab').click();await waitFor(()=>document.querySelector('.lab-tabs'));
  for(const name of ['Walk-forward test','Signal rules','Scenarios','Fed event study','Correlations & lags']){button(name).click();await tick();assert.ok(document.querySelector('.panel'));}
