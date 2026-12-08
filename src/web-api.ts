@@ -1,7 +1,7 @@
 import type {Api,Reply,Bootstrap} from './types';
 const listeners=new Set<(p:any)=>void>();
 const emit=(p:any)=>listeners.forEach(fn=>fn(p));
-async function call(name:string,arg:any=null):Promise<Reply>{try{const r=await fetch('/api/'+name,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(arg)});return await r.json();}catch{return {ok:false,error:'The server could not be reached. Please retry.'};}}
+async function call(name:string,arg:any=null):Promise<Reply>{try{const r=await fetch('/api/'+name,{method:'POST',keepalive:name==='save'&&(Array.isArray(arg?.selected)||arg?.tileColors!==undefined),headers:{'Content-Type':'application/json'},body:JSON.stringify(arg)});return await r.json();}catch{return {ok:false,error:'The server could not be reached. Please retry.'};}}
 function pick(accept:string,max:number):Promise<string|null>{return new Promise(resolve=>{const input=document.createElement('input');input.type='file';input.accept=accept;input.oncancel=()=>resolve(null);input.onchange=async()=>{const file=input.files?.[0];if(!file)return resolve(null);if(file.size>max){alert('The selected file is too large.');return resolve(null);}resolve(await file.text());};input.click();});}
 function download(name:string,text:string,type:string){const url=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);return {ok:true,result:name};}
 let refreshing=false,cancelled=false,lastResearch:any=null,latest:Bootstrap|null=null;

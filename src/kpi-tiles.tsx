@@ -1,14 +1,18 @@
 import React, {useRef, useState} from 'react';
-import {GripVertical} from 'lucide-react';
-import type {KPI} from './types';
+import {GripVertical, Palette} from 'lucide-react';
+import type {KPI, TileColor} from './types';
+
+const nextColor: Record<TileColor, TileColor> = {white: "orange", orange: "green", green: "white"};
 
 interface Props {
+  colors: Record<string, TileColor>;
+  onColor: (id: string, color: TileColor) => void;
   items: KPI[];
   onOrder: (ids: string[]) => void;
   renderDetails: (item: KPI) => React.ReactNode;
 }
 
-export function KpiTiles({items, onOrder, renderDetails}: Props) {
+export function KpiTiles({items, colors, onColor, onOrder, renderDetails}: Props) {
   const [target, setTarget] = useState<string | null>(null);
   const pointer = useRef<number | null>(null);
 
@@ -34,8 +38,12 @@ export function KpiTiles({items, onOrder, renderDetails}: Props) {
   return <>
     <p className="fine-print">Tap a KPI for details. Drag its handle to reorder, or focus the handle and use the arrow keys.</p>
     <div className="metric-strip" aria-label="Selected KPI details">
-      {items.map((item, index) => <div key={item.id} data-tile-id={item.id} className={'metric-tile' + (target === item.id ? ' drop-target' : '')}>
+      {items.map((item, index) => <div key={item.id} data-tile-id={item.id} data-color={colors[item.id] ?? "white"} className={'metric-tile' + (target === item.id ? ' drop-target' : '')}>
         {renderDetails(item)}
+        <button type="button" className="tile-color" aria-label={item.name + " tile color: " + (colors[item.id] ?? "white") + ". Change to " + nextColor[colors[item.id] ?? "white"]}
+          title={"Change to " + nextColor[colors[item.id] ?? "white"]} onClick={() => onColor(item.id, nextColor[colors[item.id] ?? "white"])}>
+          <Palette size={17}/>
+        </button>
         <button type="button" className="tile-handle" aria-label={'Reorder ' + item.name} title="Drag to reorder"
           onKeyDown={event => {
             const offsets: Record<string, number> = {ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1};

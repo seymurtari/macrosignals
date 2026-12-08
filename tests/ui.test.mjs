@@ -75,6 +75,16 @@ test('Four-page desktop UI preserves selections, handles refresh errors, renders
  const original=store.state.selected.length;
  document.querySelector('input[aria-label="Track '+catalogue.find(k=>k.id==='5').name+'"]')?.click();
  await waitFor(()=>saved===4);assert.equal(store.state.selected.length,original+1);
+ button('Trends & links').click();await waitFor(()=>tiles().length>0);
+ const tileId=tiles()[0].dataset.tileId;
+ for(const color of ['orange','green','white']){
+   tiles()[0].querySelector('.tile-color').click();
+   await waitFor(()=>store.state.tileColors?.[tileId]===color);
+   assert.equal(tiles()[0].dataset.color,color);
+   assert.equal(tiles()[1].dataset.color,'white');
+   assert.equal(document.querySelector('[role=dialog]'),null);
+   assert.equal((await new LocalStore(dir,{}).init()).state.tileColors[tileId],color);
+ }
  const reopened=await new LocalStore(dir,{}).init();assert.ok(reopened.state.selected.includes('5'));
  button('Analysis lab').click();await waitFor(()=>document.querySelector('.lab-tabs'));
  for(const name of ['Walk-forward test','Signal rules','Scenarios','Fed event study','Correlations & lags']){button(name).click();await tick();assert.ok(document.querySelector('.panel'));}
