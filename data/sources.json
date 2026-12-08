@@ -190,5 +190,29 @@
     "url": "https://stoxx.com/",
     "note": "Actual history and permitted use depend on the series; no fabricated backfill.",
     "priceDate": "2026-10-02"
+  },
+  {
+    "id": "cbonds-cds",
+    "name": "Cbonds / ICE Data Derivatives — sovereign CDS",
+    "kind": "paid",
+    "annualCost": "Quote required; company-only API; historical file priced separately if applicable",
+    "coverage": "Series 13873: Turkey five-year CDS, daily basis points, senior foreign debt; confirm USD contract and historical start date.",
+    "integration": "Entitled CSV / Excel export or licensed bulk file only; no direct API adapter enabled.",
+    "chrome": "Website/Excel access is not API permission; no browser automation.",
+    "url": "https://cbonds.com/api/",
+    "note": "API fees depend on scope and retransmission; general historical-quote API limitation; confirm series-specific access and delivery. Website terms prohibit automated retrieval and restrict onward use. Verify ICE rights, including hosted storage and private display, before import.",
+    "priceDate": "2026-11-28"
+  },
+  {
+    "id": "wgb-cds",
+    "name": "World Government Bonds — Turkey CDS history",
+    "kind": "browser",
+    "annualCost": "$0 public viewing; API/export pricing and license not verified",
+    "coverage": "Turkey five-year CDS chart reports history from 15 December 2015; daily completeness and USD specification not confirmed.",
+    "integration": "Reference link only; no automated extraction or backfill. Use an expressly permitted export if licensed.",
+    "chrome": "Public browser viewing; no API entitlement established.",
+    "url": "https://www.worldgovernmentbonds.com/cds-historical-data/turkey/5-years/",
+    "note": "Terms page is primarily a privacy policy; no public machine-use license or documented API located. Site reserves rights and credits other vendors. Obtain written permission before ingestion.",
+    "priceDate": "2026-11-28"
   }
 ]
