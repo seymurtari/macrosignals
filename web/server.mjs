@@ -62,7 +62,7 @@ export async function createApp({env=process.env,fetcher=fetch,store:givenStore}
     if(name==='import'){
       const def=catalogue.find(k=>k.id===arg?.id);if(!def)throw Error('Unknown indicator.');
       if(typeof arg.text!=='string'||Buffer.byteLength(arg.text)>12000000)throw Error('CSV must be smaller than 12 MB.');
-      const parsed=parseSeriesCSV(arg.text,{firstRelease:!!arg.firstRelease});
+      const parsed=parseSeriesCSV(arg.text,{firstRelease:!!arg.firstRelease,indicatorId:def.id});
       const series={id:def.id,...parsed,historyQuality:arg.firstRelease?'user-first-release':'import-revised',source:'Imported CSV',sourceUrl:'',unit:def.unit,frequency:def.frequency,retrievedAt:new Date().toISOString(),transform:'already-in-displayed-units'};
       await store.putSeries(def.id,series);return series;
     }
