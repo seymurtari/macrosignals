@@ -29,6 +29,10 @@ test('Four-page desktop UI preserves selections, handles refresh errors, renders
  const document=dom.window.document,button=text=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===text);
  await waitFor(()=>document.querySelector('h1')?.textContent==='Trends & correlations');
  assert.ok(document.querySelectorAll('svg path[stroke]').length>=3);
+ const chart=document.querySelector('.chart-wrap svg');
+ assert.deepEqual([...chart.querySelectorAll('.time-axis-title')].map(t=>t.textContent),['Standard deviations','Year']);
+ const yearTicks=[...chart.querySelectorAll('g text')].filter(t=>/^20\d{2}$/.test(t.textContent));
+ assert.ok(yearTicks.length>=2);
  const range=document.querySelector('select[aria-label="Chart window"]');assert.equal(range.value,'240');
  assert.equal(document.querySelectorAll('.history-coverage-row').length,defaults.selected.length);
  const cards=[...document.querySelectorAll('[aria-label="Selected KPI details"] button')];
