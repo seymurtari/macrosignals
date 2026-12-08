@@ -89,7 +89,7 @@
     "kind": "paid",
     "annualCost": "$264 / year (Starter, advertised annual billing)",
     "coverage": "Starter: US coverage, annual fundamentals and ratios, historical stock prices, up to 5 years; endpoint and symbol access validated separately.",
-    "integration": "102 company KPIs plus one six-company breadth indicator available in the web catalogue. Select indicators and refresh to validate each symbol; estimates accumulate saved snapshots.",
+    "integration": "120 company KPIs (including 18 ANT candidates) plus one six-company breadth indicator available in the web catalogue. Select indicators and refresh to validate each symbol; estimates accumulate saved snapshots.",
     "chrome": "API key authentication; Chrome sign-in is not required. Server secret: FMP_API_KEY.",
     "url": "https://site.financialmodelingprep.com/developer/docs/pricing",
     "note": "User reports Starter subscription. Public price checked 5 Oct 2026: $22/month billed annually; actual invoice may differ. 300 API calls/minute; 20 GB trailing 30-day bandwidth. Existing access check tests six AAPL datasets only. Company KPI loader requests five years / five annual statements. Other endpoints and symbols require separate validation.",
@@ -190,5 +190,29 @@
     "url": "https://stoxx.com/",
     "note": "Actual history and permitted use depend on the series; no fabricated backfill.",
     "priceDate": "2026-10-02"
+  },
+  {
+    "id": "cbonds-cds",
+    "name": "Cbonds / ICE Data Derivatives — sovereign CDS",
+    "kind": "paid",
+    "annualCost": "Quote required; company-only API; historical file priced separately if applicable",
+    "coverage": "Series 13873: Turkey five-year CDS, daily basis points, senior foreign debt; confirm USD contract and historical start date.",
+    "integration": "Entitled CSV / Excel export or licensed bulk file only; no direct API adapter enabled.",
+    "chrome": "Website/Excel access is not API permission; no browser automation.",
+    "url": "https://cbonds.com/api/",
+    "note": "API fees depend on scope and retransmission; general historical-quote API limitation; confirm series-specific access and delivery. Website terms prohibit automated retrieval and restrict onward use. Verify ICE rights, including hosted storage and private display, before import.",
+    "priceDate": "2026-11-28"
+  },
+  {
+    "id": "wgb-cds",
+    "name": "World Government Bonds — Turkey CDS history",
+    "kind": "browser",
+    "annualCost": "$0 public viewing; API/export pricing and license not verified",
+    "coverage": "Turkey five-year CDS chart reports history from 15 December 2015; daily completeness and USD specification not confirmed.",
+    "integration": "Reference link only; no automated extraction or backfill. Use an expressly permitted export if licensed.",
+    "chrome": "Public browser viewing; no API entitlement established.",
+    "url": "https://www.worldgovernmentbonds.com/cds-historical-data/turkey/5-year/",
+    "note": "Terms page is primarily a privacy policy; no public machine-use license or documented API located. Site reserves rights and credits other vendors. Obtain written permission before ingestion.",
+    "priceDate": "2026-11-28"
   }
 ]

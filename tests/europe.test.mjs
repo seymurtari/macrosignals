@@ -11,7 +11,7 @@ const def=id=>catalogue.find(k=>k.id===id);
 test('All 16 European KPIs have exactly one group, explicit geography and data access',()=>{
  const added=catalogue.filter(k=>Number(k.id)>=53&&Number(k.id)<=68);assert.equal(added.length,16);
  for(const k of added){assert.equal(groups.filter(g=>g.ids.includes(k.id)).length,1);assert.ok(k.region&&k.currency&&k.historyNote);}
- assert.equal(refreshableIds(catalogue,added.map(k=>k.id),{}).filter(id=>Number(id)>=53).length,7);
+ assert.equal(refreshableIds(catalogue,added.map(k=>k.id),{}).filter(id=>Number(id)>=53&&Number(id)<=68).length,7);
  assert.ok(!refreshableIds(catalogue,['53'],{'53':{historyQuality:'import-revised'}}).includes('53'));
 });
 test('Sovereign spreads align dates, convert percent to basis points and preserve release timing',()=>{

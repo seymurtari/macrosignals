@@ -22,24 +22,34 @@ export function csvRows(text, delimiter=',') {
   row.push(field);if(row.some(x=>x.trim()))rows.push(row);
   return rows;
 }
-export function parseSeriesCSV(text, {firstRelease=false, valueColumn}={}) {
+export function parseSeriesCSV(text, {firstRelease=false, valueColumn, indicatorId}={}) {
+  const isCds=indicatorId==='tr-cds-5y-usd';
+  const asOf=isCds?today():null;
   const rows=csvRows(text);if(rows.length<2)throw Error('CSV needs a header and at least one observation.');
   const headers=rows.shift().map(x=>x.trim());
   const di=headers.findIndex(x=>['date','observation_date'].includes(x.toLowerCase()));
   const ai=headers.findIndex(x=>x.toLowerCase()==='available_date');
-  const vi=valueColumn ? headers.indexOf(valueColumn) : headers.findIndex((x,i)=>i!==di&&i!==ai&&x.toLowerCase()!=='vintage_date');
+  // CDS uploads must be normalized intentionally: never guess the quote column or convert units.
+  if(isCds){
+    const names=headers.map(h=>h.toLowerCase());
+    if(names.filter(h=>h==='date'||h==='observation_date').length!==1||names.filter(h=>h==='value').length!==1||names.filter(h=>h==='available_date').length>1||names.some(h=>!['date','observation_date','value','available_date'].includes(h)))throw Error('CDS CSV requires date,value and optional available_date only; value must already be in basis points.');
+  }
+  const vi=isCds?headers.findIndex(h=>h.toLowerCase()==='value'):valueColumn ? headers.indexOf(valueColumn) : headers.findIndex((x,i)=>i!==di&&i!==ai&&x.toLowerCase()!=='vintage_date');
   if(di<0||vi<0)throw Error('CSV requires date (YYYY-MM-DD) and value columns.');
   if(firstRelease&&ai<0)throw Error('First-release imports require an available_date column.');
   const observations=[],seen=new Set();let missing=0;
   for(let i=0;i<rows.length;i++) {
     const r=rows[i],date=r[di]?.trim(),v=r[vi]?.trim();
     if(!validDate(date))throw Error(`Invalid date on CSV row ${i+2}. Use YYYY-MM-DD.`);
+    if(isCds&&date>asOf)throw Error(`Future CDS observation date on CSV row ${i+2}.`);
+    if(isCds&&r.length!==headers.length)throw Error(`Unexpected CDS column count on CSV row ${i+2}.`);
     if(seen.has(date))throw Error(`Duplicate observation date ${date}. Import one first release per observation period.`);
     seen.add(date);
     if(v===undefined||['','.','NA','N/A','null'].includes(v)){missing++;continue;}
     if(!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(v)||!Number.isFinite(Number(v)))throw Error(`Invalid numeric value on CSV row ${i+2}.`);
     const availableDate=ai>=0?r[ai]?.trim():null;
     if(availableDate&&(!validDate(availableDate)||availableDate<date))throw Error(`Invalid available_date on CSV row ${i+2}.`);
+    if(isCds&&(Number(v)<0||(availableDate&&availableDate>asOf)))throw Error(`CDS spread must be nonnegative and availability must not be in the future (row ${i+2}).`);
     if(firstRelease&&!availableDate)throw Error(`Missing available_date on CSV row ${i+2}.`);
     observations.push({date,value:Number(v),availableDate:availableDate||null});
   }
