@@ -72,6 +72,24 @@ test('provider reads only dated opening quotes, preserves history and does not a
   assert.deepEqual(repeat.observations,previousSeries.observations);
   await assert.rejects(fetchTurkeyCds(def,{fetcher:async()=>new Response('maintenance'),previousSeries}),/No dated/);
 });
+test('provider ingests the next-day opening quote when Tacirler inserts “ise”',async()=>{
+  const {fetchTurkeyCds,readBulletin}=await import('../core/turkey-cds.mjs');
+  const bulletin=(date,quote)=>'<h2>'+date+'</h2><h1>Günlük Bülten</h1><p>'+quote+'</p>';
+  const older=bulletin('08.12.2026','Türkiye 5 yıl vadeli CDS primleri güne 293 baz puandan başlıyor.');
+  const newer=bulletin('09.12.2026','Türkiye 5 yıl vadeli CDS primleri ise güne 288 baz puandan başlıyor.');
+  assert.equal(readBulletin(newer.replace('güne','günü').replace('başlıyor','kapattı')),null);
+  assert.equal(readBulletin(newer.replace('5 yıl','10 yıl')),null);
+  assert.equal(readBulletin(newer.replace('09.12.2026','31.12.2099')),null);
+  const fetcher=async url=>new Response(url.endsWith('/')
+    ? '<a href="/gunluk-bulten--5274">Newer</a><a href="/gunluk-bulten--5269">Older</a>'
+    : url.endsWith('--5274')?newer:older);
+  const series=await fetchTurkeyCds(def,{fetcher});
+  assert.deepEqual(series.observations,[
+    {date:'2026-12-08',value:293,availableDate:'2026-12-08'},
+    {date:'2026-12-09',value:288,availableDate:'2026-12-09'}
+  ]);
+  assert.equal(series.sourceUrl,'https://tacirler.com.tr/gunluk-bulten--5274');
+});
 test('ordinary CSV parsing and existing freshness thresholds remain unchanged',()=>{
   assert.equal(parseSeriesCSV('date,spread\n2024-01-01,-0.25',{indicatorId:'2'}).observations[0].value,-0.25);
   assert.equal(parseSeriesCSV('date,a,b\n2024-01-01,1,2',{valueColumn:'b'}).observations[0].value,2);

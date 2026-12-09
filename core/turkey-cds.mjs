@@ -20,7 +20,7 @@ export function readBulletin(html){
   const date=heading[3]+'-'+heading[2]+'-'+heading[1];
   if(!validDate(date)||date>today())return null;
   const body=html.slice(heading.index).replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/g,' ').replace(/\s+/g,' ');
-  const quote=body.match(/Türkiye(?:[’']nin)?\s+5\s+yıl(?:lık|\s+vadeli)\s+CDS\s+prim(?:i|leri)\s+güne\s+(\d{1,4}(?:[,.]\d{1,2})?)\s+baz\s+puandan\s+başl/iu);
+  const quote=body.match(/Türkiye(?:[’']nin)?\s+5\s+yıl(?:lık|\s+vadeli)\s+CDS\s+prim(?:i|leri)(?:\s+ise)?\s+güne\s+(\d{1,4}(?:[,.]\d{1,2})?)\s+baz\s+puandan\s+başl/iu);
   if(!quote)return null;
   return {date,value:Number(quote[1].replace(',','.')),availableDate:date};
 }
