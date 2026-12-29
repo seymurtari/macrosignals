@@ -75,8 +75,9 @@ test('ANT errors are safe; FMP plan restriction, empty data, missing secret and 
 });
 test('basket calls exactly six original symbols, does not call ANT, and cannot shrink denominator',async()=>{
  const six=['AAPL','NVDA','GOOG','BRK.A','ASML','TSM'];assert.deepEqual(FMP_SYMBOLS,six);
- const clock=()=>Date.parse('2026-12-07');const get=u=>{const symbol=u.searchParams.get('symbol');assert.ok(six.includes(symbol));return Response.json(sessions('2025-01-02',symbol==='TSM'?200:201,symbol,symbol==='AAPL'));};
- const {c,calls}=client(get,{clock});const s=await c.fetchMetric(def('basketBreadth','BASKET'));assert.equal(s.observations.length,1);assert.equal(s.observations[0].value,100/6);assert.deepEqual(calls.map(u=>u.searchParams.get('symbol')),six);
+ const wire=['AAPL','NVDA','GOOG','BRK-A','ASML','TSM'];
+ const clock=()=>Date.parse('2026-12-07');const get=u=>{const symbol=u.searchParams.get('symbol');assert.ok(wire.includes(symbol));return Response.json(sessions('2025-01-02',symbol==='TSM'?200:201,symbol,symbol==='AAPL'));};
+ const {c,calls}=client(get,{clock});const s=await c.fetchMetric(def('basketBreadth','BASKET'));assert.equal(s.observations.length,1);assert.equal(s.observations[0].value,100/6);assert.deepEqual(calls.map(u=>u.searchParams.get('symbol')),wire);
  const {c:missing}=client(u=>u.searchParams.get('symbol')==='TSM'?new Response('',{status:403}):get(u),{clock});await assert.rejects(missing.fetchMetric(def('basketBreadth','BASKET')),/restricted/);
 });
 test('catalogue has 18 opt-in ANT candidates, unique IDs and positive ranks, reserve rank 172 for CDS',async()=>{

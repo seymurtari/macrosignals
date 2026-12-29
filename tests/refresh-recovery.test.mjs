@@ -14,7 +14,7 @@ const heading='<h2>28.12.2026</h2><h1>Günlük Bülten</h1>';
 const link='<a href="/gunluk-bulten--5359">report</a>';
 const bulletin=heading+'<p>Türkiye 5 yıl vadeli CDS primleri 280 baz puan civarında.</p>';
 const secret='fixture-key-must-stay-private';
-const prices=symbol=>Array.from({length:202},(_,i)=>({symbol,date:new Date(Date.parse('2025-01-01')+i*86400000).toISOString().slice(0,10),price:symbol==='BRK.A'?100+i:100}));
+const prices=symbol=>Array.from({length:202},(_,i)=>({symbol,date:new Date(Date.parse('2025-01-01')+i*86400000).toISOString().slice(0,10),price:symbol==='BRK-A'?100+i:100}));
 const auth='test-only-private-refresh-fixture';
 async function host(t,fetcher,cache={},autoRefresh=false){
  const writes=[];
@@ -122,14 +122,14 @@ test('Full EOD close restores the exact restricted symbol without changing the s
  const c=createFmpKpis({apiKey:secret,fetcher:async(url,options)=>{
   const u=new URL(url),symbol=u.searchParams.get('symbol');calls.push([u.pathname,symbol]);
   assert.equal(options.headers.apikey,secret);assert.equal(options.redirect,'error');assert.ok(!url.includes(secret));
-  if(symbol!=='BRK.A')return Response.json(prices(symbol));
+  if(symbol!=='BRK-A')return Response.json(prices(symbol));
   if(u.pathname.endsWith('/light'))return new Response(secret,{status:402});
   return Response.json(prices(symbol).map(({date,price})=>({symbol,date,close:price,adjClose:0})));
  }});
  const series=await c.fetchMetric(def(basket));
- assert.equal(calls.length,7);assert.deepEqual(calls.at(-1),['/stable/historical-price-eod/full','BRK.A']);
+ assert.equal(calls.length,7);assert.deepEqual(calls.at(-1),['/stable/historical-price-eod/full','BRK-A']);
  assert.equal(series.observations.length,3);assert.equal(series.observations.at(-1).value,100/6);
- assert.match(series.coverageNote,/Full EOD close used for BRK.A/);
+ assert.match(series.coverageNote,/Full EOD close used for BRK\.A/);
 });
 test('Denied basket names are visible without keys, partial readings or false retrieval times',async t=>{
  const old={historyQuality:'latest-revised',observations:[{date:'2026-12-21',value:50}],retrievedAt:'2026-12-22T02:00:00Z'};
@@ -162,11 +162,25 @@ test('An annual table without an explicit estimate cannot replace the monthly P/
 test('FMP Full EOD rejects different share classes and omits credentials from transport errors',async()=>{
  const c=createFmpKpis({apiKey:secret,fetcher:async url=>{
   const u=new URL(url),symbol=u.searchParams.get('symbol');
-  if(symbol!=='BRK.A')return Response.json(prices(symbol));
+  if(symbol!=='BRK-A')return Response.json(prices(symbol));
   if(u.pathname.endsWith('/light'))return new Response('',{status:403});
-  return Response.json(prices('BRK.B').map(p=>({...p,close:p.price})));
+  return Response.json(prices('BRK-B').map(p=>({...p,close:p.price})));
  }});
  await assert.rejects(c.fetchMetric(def(basket)),/No valid/);
  const rejected=createFmpKpis({apiKey:secret,fetcher:async()=>{throw Error('FMP '+secret);}});
  await assert.rejects(rejected.fetchMetric(def(basket)),e=>e.message==='FMP network request failed.');
+});
+
+test('FMP Light maps BRK.A to BRK-A and never accepts Class B prices',async()=>{
+ const calls=[];
+ const c=createFmpKpis({apiKey:secret,fetcher:async url=>{
+  const symbol=new URL(url).searchParams.get('symbol');
+  calls.push(symbol);
+  return Response.json(symbol==='BRK-A'?[...prices('BRK-B'),...prices(symbol)]:prices(symbol));
+ }});
+ const series=await c.fetchMetric(def(basket));
+ assert.deepEqual(calls,['AAPL','NVDA','GOOG','BRK-A','ASML','TSM']);
+ assert.equal(series.observations.at(-1).value,100/6);
+ assert.match(series.coverageNote,/GOOG, BRK[.]A, ASML/);
+ assert.equal(series.missing,202);
 });

@@ -16,7 +16,9 @@ export function createFmpKpis({apiKey='',fetcher=fetch,now=Date.now}={}){
   const promise=(async()=>{
    if(!apiKey.trim())throw Error('FMP_API_KEY is not configured on this server.');
    if(now()<blockedUntil)throw Error('FMP authentication or rate limit pause; retry tomorrow.');
-   const url=new URL('https://financialmodelingprep.com/stable/'+paths[kind]);url.searchParams.set('symbol',symbol);
+   // FMP uses a hyphen for Berkshire Class A. Keep the original catalogue and cache IDs.
+   const providerSymbol=symbol==='BRK.A'?'BRK-A':symbol;
+   const url=new URL('https://financialmodelingprep.com/stable/'+paths[kind]);url.searchParams.set('symbol',providerSymbol);
    if(kind==='prices'){const start=new Date(now());start.setUTCFullYear(start.getUTCFullYear()-5);const from=start.toISOString().slice(0,10);const end=new Date(now()-(symbol==='ANT'?86400000:0)).toISOString().slice(0,10);url.searchParams.set('from',symbol==='ANT'&&from<ANT_IPO_DATE?ANT_IPO_DATE:from);url.searchParams.set('to',end);}
    else if(kind!=='profile'){url.searchParams.set('period','annual');url.searchParams.set('limit','5');}
    const request=async()=>{
@@ -47,7 +49,7 @@ export function createFmpKpis({apiKey='',fetcher=fetch,now=Date.now}={}){
     return {rows:payload,rejected:0,checkedAt:new Date(now()).toISOString()};
    }
    const today=new Date(now()).toISOString().slice(0,10),seen=new Set();
-   const rows=payload.filter(r=>r&&r.symbol===symbol&&validDate(r.date)&&(kind==='estimates'||r.date<=today)&&(symbol!=='ANT'||kind!=='prices'||(r.date>=ANT_IPO_DATE&&r.date<today&&numeric(r.price)&&r.price>0))&&(symbol!=='ANT'||kind!=='ratios'||r.date>=ANT_IPO_DATE)&&fields[kind].some(f=>numeric(r[f]))&&(kind==='prices'||kind==='estimates'||r.period==='FY')).sort((a,b)=>a.date.localeCompare(b.date)).filter(r=>{if(seen.has(r.date))return false;seen.add(r.date);return true;});
+   const rows=payload.filter(r=>r&&r.symbol===providerSymbol&&validDate(r.date)&&(kind==='estimates'||r.date<=today)&&(symbol!=='ANT'||kind!=='prices'||(r.date>=ANT_IPO_DATE&&r.date<today&&numeric(r.price)&&r.price>0))&&(symbol!=='ANT'||kind!=='ratios'||r.date>=ANT_IPO_DATE)&&fields[kind].some(f=>numeric(r[f]))&&(kind==='prices'||kind==='estimates'||r.period==='FY')).sort((a,b)=>a.date.localeCompare(b.date)).filter(r=>{if(seen.has(r.date))return false;seen.add(r.date);return true;});
    if(!rows.length)throw Error('No valid dated rows for the requested symbol and annual period.');
    return {rows,rejected:payload.length-rows.length,checkedAt:new Date(now()).toISOString(),full};
   })().catch(e=>{
