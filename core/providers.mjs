@@ -39,7 +39,7 @@ export async function fetchFred(seriesId,{mode='latest',apiKey='',startDate='199
 export async function fetchMetric(def,options={},componentCache=new Map()) {
   if(def.adapter==='tacirler-cds')return fetchTurkeyCds(def,options);
   if(['bundesbank','ecb'].includes(def.adapter))return fetchEuropean(def,options,componentCache);
-  if(['multpl','ssga'].includes(def.adapter))return fetchValuation(def,options);
+  if(['sp500-pe','ssga'].includes(def.adapter))return fetchValuation(def,options);
   if(def.adapter!=='fred'||!def.series.length)throw Error('Import a permitted CSV for this indicator. A direct provider connection is not configured.');
   if(TREASURY_FIELDS[def.id]){
     const mode=options.mode||'latest',previous=options.previousSeries;

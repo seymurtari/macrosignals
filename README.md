@@ -119,7 +119,7 @@ See [docs/Methodology.md](docs/Methodology.md) for calculation definitions and [
 
 ### Automatic S&P 500 valuation updates
 
-Select **S&P 500 trailing P/E ratio** and **S&P 500 price-to-cash-flow ratio**, load their data, then enable **Automatically refresh selected data while the app is running** in Settings. No API key is required. P/E loads Multpl monthly history plus its latest estimate; price-to-cash-flow reads State Street index characteristics and accumulates snapshots from the first refresh. There is no price-to-cash-flow historical backfill. Public-page changes may interrupt refresh; existing cached data and imported histories are preserved. The web server must be running to refresh. Pull these changes into Replit and republish before using them on the hosted app.
+Select **S&P 500 trailing P/E ratio** and **S&P 500 price-to-cash-flow ratio**, load their data, then enable **Automatically refresh selected data while the app is running** in Settings. No API key is required. P/E checks Testfolio every six hours for the latest trailing reported multiple and fills gaps in monthly history. Multpl remains a backup. Price-to-cash-flow reads State Street index characteristics and accumulates snapshots from the first refresh. There is no price-to-cash-flow historical backfill. Public-page changes may interrupt refresh; existing cached data and imported histories are preserved. The web server must be running to refresh. Pull these changes into Replit and republish before using them on the hosted app.
 
 ### European market KPIs
 

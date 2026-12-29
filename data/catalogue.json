@@ -1084,8 +1084,8 @@
     "transform": "level",
     "unit": "multiple (x)",
     "lagDays": 60,
-    "freshnessDays": 45,
-    "adapter": "multpl",
+    "freshnessDays": 7,
+    "adapter": "sp500-pe",
     "default": false,
     "paidHint": false,
     "feature": "level",
@@ -1093,9 +1093,9 @@
     "id": "51",
     "rank": 51,
     "name": "S&P 500 trailing P/E ratio",
-    "source": "Multpl / S&P reported earnings",
-    "url": "https://www.multpl.com/s-p-500-pe-ratio/table/by-month",
-    "why": "Index price divided by trailing 12-month as-reported earnings. Automatically loads up to 20 years of monthly history and the latest estimate from Multpl. Revised history, not first-release data. Do not mix forward P/E or CAPE. High ratios indicate valuation sensitivity, not a stand-alone downturn timing signal; earnings near zero can distort P/E."
+    "source": "Testfolio · trailing reported earnings",
+    "url": "https://testfol.io/charts/s-p-500-pe-ratio/table/by-month",
+    "why": "Index price divided by trailing 12-month as-reported earnings. Testfolio estimates the latest multiple using the closing index level and trailing reported earnings. Monthly history uses average prices. Earlier Multpl observations are retained. Multpl serves as a backup. Revised history, not first-release data. Do not mix forward P/E or CAPE. High ratios indicate valuation sensitivity, not a stand-alone downturn timing signal; earnings near zero can distort P/E."
   },
   {
     "category": "Earnings & markets",

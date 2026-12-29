@@ -7,12 +7,17 @@ const imported=s=>['user-first-release','import-revised'].includes(s?.historyQua
 export function refreshableIds(catalogue,selected,cache){
   return [...new Set([...selected,'market','recession'])].filter(id=>{
     const def=catalogue.find(k=>k.id===id);
-    return def&&['fred','multpl','ssga','tacirler-cds','bundesbank','ecb','fmp'].includes(def.adapter)&&!imported(cache[id]);
+    return def&&['fred','sp500-pe','ssga','tacirler-cds','bundesbank','ecb','fmp'].includes(def.adapter)&&!imported(cache[id]);
   });
 }
 export function dueIds(catalogue,selected,cache,attempts=new Map(),now=Date.now()){
   return refreshableIds(catalogue,selected,cache).filter(id=>{
     if(id===CDS_ID)return now-Math.max(Date.parse(cache[id]?.retrievedAt)||0,attempts.get(id)||0)>=60*60_000;
+    // A missed P/E check should not suppress another attempt for a full day.
+    if(id==='51'){
+      const checked=Date.parse(cache[id]?.retrievedAt||'')||0;
+      return now-checked>=6*3_600_000&&now-(attempts.get(id)||0)>=3_600_000;
+    }
     const last=Math.max(Date.parse(cache[id]?.retrievedAt||'')||0,attempts.get(id)||0);
     return now-last>=(TREASURY_FIELDS[id]?60:23*60)*60_000;
   });

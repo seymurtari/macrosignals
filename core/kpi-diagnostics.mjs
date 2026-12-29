@@ -2,7 +2,7 @@ import {observationFreshness} from './freshness.mjs';
 import {validDate,latestObservation} from './series.mjs';
 import {CDS_ID} from './turkey-cds.mjs';
 
-const adapters=new Set(['fred','multpl','ssga','tacirler-cds','bundesbank','ecb','fmp']);
+const adapters=new Set(['fred','sp500-pe','ssga','tacirler-cds','bundesbank','ecb','fmp']);
 const qualities=new Set(['latest-revised','fred-first-release','user-first-release','import-revised','treasury-with-fred-first-release','fmp-snapshots']);
 const coverageStates=new Set(['available','ready','complete','unavailable','collecting','insufficient']);
 const date=s=>validDate(s)?s:null;
@@ -19,8 +19,8 @@ function publicUrl(value,def){
     const bulletin=def.id===CDS_ID&&url.origin==='https://tacirler.com.tr'&&/^\/gunluk-bulten--\d+\/?$/.test(url.pathname);
     const fred=url.origin==='https://fred.stlouisfed.org'&&(def.series||[]).some(id=>url.pathname==='/series/'+id);
     const treasury=url.origin==='https://home.treasury.gov'&&['/treasury-daily-interest-rate-xml-feed','/resource-center-data-chart-center/interest-rates','/resource-center-data-chart-center/interest-rates/pages/xml'].includes(url.pathname);
-    const annualPE=def.adapter==='multpl'&&url.origin==='https://www.multpl.com'&&url.pathname==='/s-p-500-pe-ratio/table/by-year';
-    if(!configured&&!bulletin&&!fred&&!treasury&&!annualPE)return null;
+    const backupPE=def.adapter==='sp500-pe'&&url.origin==='https://www.multpl.com'&&['/s-p-500-pe-ratio/table/by-year','/s-p-500-pe-ratio/table/by-month'].includes(url.pathname);
+    if(!configured&&!bulletin&&!fred&&!treasury&&!backupPE)return null;
     url.search='';url.hash='';return url.href;
   }catch{return null;}
 }
@@ -41,7 +41,7 @@ function publicFreshness(value){
 export function kpiDiagnostics(catalogue,snapshot,build,now=new Date()){
   if(!(now instanceof Date)||!Number.isFinite(now.getTime()))throw Error('Invalid diagnostic inspection time.');
   const cache=snapshot?.cache||{},selected=new Set(Array.isArray(snapshot?.state?.selected)?snapshot.state.selected:[]);
-  const names=new Set([...catalogue.map(k=>k.source),'FRED','U.S. Treasury','Imported CSV',
+  const names=new Set([...catalogue.map(k=>k.source),'FRED','Multpl / S&P reported earnings','U.S. Treasury','Imported CSV',
     'U.S. Treasury (recent) / FRED (history)','FRED (Treasury unavailable)','U.S. Treasury (cached; feed unavailable)']);
   for(const k of catalogue)if(k.symbol)names.add('Financial Modeling Prep · '+k.symbol);
   const kpis=catalogue.map(def=>{

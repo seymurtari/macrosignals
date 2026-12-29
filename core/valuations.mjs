@@ -51,10 +51,73 @@ async function requestTable(url,fetcher,signal){
  return html;
 }
 
+export const TESTFOLIO_URL='https://testfol.io/charts/s-p-500-pe-ratio/table/by-month';
+const multplSource='Multpl / S&P reported earnings';
+const months='January February March April May June July August September October November December'.split(' ');
+
+export function parseTestfolio(html){
+ const visible=html.replace(/<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi,' ');
+ const heading=plain(visible.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1]||'').replace(/&amp;|&#38;/g,'&');
+ if(heading!=='S&P 500 PE Ratio by Month')throw Error('Unexpected Testfolio indicator.');
+ const text=plain(visible).replace(/&middot;/g,'·');
+ const quotes=[...text.matchAll(/Latest estimate\s*·\s*([A-Z][a-z]{2} \d{1,2}, \d{4})\s+(\d+(?:\.\d+)?)(?=\s|$)/g)];
+ if(quotes.length!==1)throw Error('Missing or ambiguous Testfolio closing estimate.');
+ const latest={date:sourceDate(quotes[0][1]),value:ratio(quotes[0][2]),sourceUrl:TESTFOLIO_URL,estimate:true,approximate:true};
+ if([0,6].includes(new Date(latest.date).getUTCDay()))throw Error('Invalid closing session.');
+ const cutoff=new Date();cutoff.setUTCFullYear(cutoff.getUTCFullYear()-20);
+ const start=cutoff.toISOString().slice(0,10),rows=new Map();
+ for(const [,row] of visible.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)){
+  const cells=[...row.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m=>m[1]);
+  if(cells.length!==2)continue;
+  const date=cells[0].match(/<time\b[^>]*\bdatetime=["'](\d{4}-\d{2}-01)["']/i)?.[1];
+  if(!date||date<start)continue;
+  if(!validDate(date)||date>=latest.date||rows.has(date)||plain(cells[0])!==months[Number(date.slice(5,7))-1]+' '+date.slice(0,4))
+   throw Error('Inconsistent Testfolio monthly dates.');
+  rows.set(date,{date,value:ratio(cells[1]),sourceUrl:TESTFOLIO_URL});
+ }
+ if(rows.size<12)throw Error('Missing Testfolio monthly history.');
+ return {latest,monthly:[...rows.values()]};
+}
+
+// Fill missing months without rewriting cached history. Only the current
+// month's provisional close rolls forward. Retain the original provider dates.
+function mergePE(prior,monthly,latest){
+ const byDate=new Map(),covered=new Set();
+ for(const point of prior){
+  if(point.estimate&&point.date.slice(0,7)===latest.date.slice(0,7))continue;
+  byDate.set(point.date,point);covered.add(point.date.slice(0,7));
+ }
+ for(const point of monthly)if(!covered.has(point.date.slice(0,7)))byDate.set(point.date,point);
+ byDate.set(latest.date,latest);
+ return [...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date));
+}
+
 async function loadPE(fetcher,signal,previousSeries){
- const prior=previousSeries?.historyQuality==='latest-revised'&&[PE_URL,PE_YEAR_URL].includes(previousSeries.sourceUrl)
-   ?previousSeries.observations||[]:[];
+ if(signal?.aborted)throw Error('Refresh cancelled.');
+ const prior=previousSeries?.historyQuality==='latest-revised'?previousSeries.observations||[]:[];
  const last=latestObservation(prior);
+ const current=point=>point&&Date.now()-Date.parse(point.date)<7*86400000&&point.date>=(last?.date||'');
+ try{
+  const {latest,monthly}=parseTestfolio(await requestTable(TESTFOLIO_URL,fetcher,signal));
+  if(!current(latest))throw Error('Testfolio returned older P/E data.');
+  return {url:TESTFOLIO_URL,observations:mergePE(prior,monthly,latest),
+   providerWarning:'Closing estimate based on trailing reported earnings. Monthly observations use average index prices.'};
+ }catch(primary){
+  if(signal?.aborted)throw Error('Refresh cancelled.');
+  try{
+   const result=await loadMultpl(fetcher,signal,current);
+   const latest=result.observations.at(-1);
+   const rows=result.url===PE_URL?result.observations.slice(0,-1):[];
+   return {...result,observations:mergePE(prior,rows,latest),
+    providerWarning:'Testfolio unavailable. '+(result.providerWarning||'Using Multpl trailing P/E.')};
+  }catch(backup){
+   if(signal?.aborted)throw Error('Refresh cancelled.');
+   throw Error('Testfolio: '+primary.message+' Multpl: '+backup.message+' Cached P/E retained.');
+  }
+ }
+}
+
+async function loadMultpl(fetcher,signal,current){
  // The annual table carries the same trailing P/E estimate. Its annual
  // history must never replace monthly data or populate missing months.
  for(const url of [PE_URL,PE_URL,PE_YEAR_URL]){
@@ -63,16 +126,14 @@ async function loadPE(fetcher,signal,previousSeries){
    const html=await requestTable(url,fetcher,signal);
    const rows=parsePE(html);
    const latest=rows.at(-1);
-   if(!latest||Date.now()-Date.parse(latest.date)>45*86400000||latest.date<(last?.date||''))
+   if(!current(latest))
     throw Error('Multpl returned older P/E data. Cached readings retained.');
    if(url===PE_URL)return {url,observations:rows};
    // Do not mislabel an ordinary January annual data point as a current estimate.
    const firstRow=html.match(/<table\b[^>]*\bid=["']datatable["'][^>]*>[\s\S]*?<td\b[^>]*>([\s\S]*?)<\/td>\s*<td\b[^>]*>([\s\S]*?)<\/td>/i);
    if(!firstRow||sourceDate(firstRow[1])!==latest.date||!/(?:†|\(Estimate\))/.test(plain(firstRow[2])))
     throw Error('Multpl has no dated trailing P/E estimate. Cached readings retained.');
-   const byDate=new Map(prior.map(p=>[p.date,p]));
-   byDate.set(latest.date,latest);
-   return {url,observations:[...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date)),
+   return {url,observations:[latest],
     providerWarning:'Multpl monthly table unavailable. Only the latest dated P/E was read from its annual table.'};
   }catch(error){
    if(signal?.aborted)throw Error('Refresh cancelled.');
@@ -83,12 +144,14 @@ async function loadPE(fetcher,signal,previousSeries){
 
 export async function fetchValuation(def,{fetcher=fetch,signal,previousSeries}={}){
  if(previousSeries&&['user-first-release','import-revised'].includes(previousSeries.historyQuality))throw Error('Imported valuation history is preserved. Remove it before enabling provider refresh.');
- let {url,observations,providerWarning}=def.adapter==='multpl'?await loadPE(fetcher,signal,previousSeries):
+ let {url,observations,providerWarning}=def.adapter==='sp500-pe'?await loadPE(fetcher,signal,previousSeries):
   {url:PCF_URL,observations:parsePCF(await requestTable(PCF_URL,fetcher,signal))};
  const last=observations.at(-1);if(!last||Date.now()-Date.parse(last.date)>45*86400000)throw Error('Valuation source has not published recent data. Cached data is preserved.');
  if(def.adapter==='ssga'&&previousSeries?.sourceUrl===url&&previousSeries.historyQuality==='latest-revised'){
   const byDate=new Map(previousSeries.observations.map(p=>[p.date,p]));for(const p of observations)byDate.set(p.date,p);
   observations=[...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date));
  }
- return {id:def.id,observations,historyQuality:'latest-revised',sourceUrl:url,source:def.source,providerWarning,unit:def.unit,frequency:def.frequency,retrievedAt:new Date().toISOString(),missing:0,components:[],transform:'level'};
+ const latestSource=def.adapter==='sp500-pe'&&url!==TESTFOLIO_URL?multplSource:def.source;
+ const mixed=def.adapter==='sp500-pe'&&observations.some(p=>p.sourceUrl===TESTFOLIO_URL)&&observations.some(p=>p.sourceUrl!==TESTFOLIO_URL);
+ return {id:def.id,observations,historyQuality:'latest-revised',sourceUrl:url,latestSource,source:mixed?'Testfolio and Multpl':latestSource,providerWarning,unit:def.unit,frequency:def.frequency,retrievedAt:new Date().toISOString(),missing:0,components:[],transform:'level'};
 }

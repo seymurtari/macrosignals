@@ -7,7 +7,7 @@ import {createApp} from '../web/server.mjs';
 const catalogue=JSON.parse(await readFile(new URL('../data/catalogue.json',import.meta.url),'utf8'));
 const stamp=d=>d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
 const date=new Date(),iso=date.toISOString().slice(0,10),yesterday=new Date(date.getTime()-86400000).toISOString().slice(0,10);
-const pe='<h1>S&amp;P 500 PE Ratio</h1><table id="datatable">'+Array.from({length:12},(_,i)=>{const d=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()-i,1));return `<tr><td>${stamp(d)}</td><td>&#x2002;<abbr>†</abbr>25.2</td></tr>`;}).join('')+'</table>';
+const pe='<h1>S&amp;P 500 PE Ratio</h1><table id="datatable">'+Array.from({length:12},(_,i)=>{const d=i===0?date:new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()-i,1));return `<tr><td>${stamp(d)}</td><td>&#x2002;<abbr>†</abbr>25.2</td></tr>`;}).join('')+'</table>';
 const pcf=(value='18.5',day=stamp(date))=>`<section><h2>Fund Characteristics</h2><tr><th>Price/Cash Flow</th><td>999</td></tr></section><section><h2 class="comp-title">Index Characteristics <span class="date">as of ${day}</span></h2><table><tr><th>Price/Cash Flow</th><td>${value}</td></tr><tr><th>Price/Earnings</th><td>27</td></tr></table></section>`;
 test('Valuation parsers use the intended table, dated index ratio and reject malformed values',()=>{
  assert.equal(parsePE(pe).length,12);assert.equal(parsePE(pe)[0].value,25.2);

@@ -132,12 +132,24 @@
     "priceDate": "2026-09-12"
   },
   {
+    "id": "testfolio",
+    "name": "Testfolio — S&P 500 trailing P/E",
+    "kind": "browser",
+    "annualCost": "$0 public viewing",
+    "coverage": "Monthly history and a dated estimate after each completed US trading session",
+    "integration": "Automatic checks every six hours when selected and enabled",
+    "chrome": "Public reference page",
+    "url": "https://testfol.io/charts/s-p-500-pe-ratio/table/by-month",
+    "note": "The last close uses trailing reported earnings. Historical monthly prices use average closes. Existing Multpl history is preserved. Page changes may interrupt retrieval.",
+    "priceDate": "2026-12-29"
+  },
+  {
     "id": "multpl",
     "name": "Multpl — S&P 500 valuations",
     "kind": "browser",
     "annualCost": "$0 public viewing; export entitlement unverified",
     "coverage": "Trailing as-reported P/E charts and historical tables",
-    "integration": "Automatic public-page refresh: monthly P/E history and latest estimate",
+    "integration": "Backup for Testfolio when a current trailing P/E is unavailable",
     "chrome": "Public reference pages",
     "url": "https://www.multpl.com/s-p-500-pe-ratio",
     "note": "No API key required. Up to 20 years loaded. Revised/estimated data, not point-in-time. Public page changes or access restrictions can interrupt refresh.",

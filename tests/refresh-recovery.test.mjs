@@ -5,7 +5,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {createApp} from '../web/server.mjs';
 import {CDS_ID,fetchTurkeyCds} from '../core/turkey-cds.mjs';
 import {createFmpKpis} from '../core/fmp-kpis.mjs';
-import {fetchValuation,PE_URL,PE_YEAR_URL} from '../core/valuations.mjs';
+import {fetchValuation,TESTFOLIO_URL,PE_URL,PE_YEAR_URL} from '../core/valuations.mjs';
 import {today} from '../core/series.mjs';
 const catalogue=JSON.parse(await readFile(new URL('../data/catalogue.json',import.meta.url)));
 const def=id=>catalogue.find(k=>k.id===id);
@@ -16,9 +16,9 @@ const bulletin=heading+'<p>Türkiye 5 yıl vadeli CDS primleri 280 baz puan civa
 const secret='fixture-key-must-stay-private';
 const prices=symbol=>Array.from({length:202},(_,i)=>({symbol,date:new Date(Date.parse('2025-01-01')+i*86400000).toISOString().slice(0,10),price:symbol==='BRK-A'?100+i:100}));
 const auth='test-only-private-refresh-fixture';
-async function host(t,fetcher,cache={},autoRefresh=false){
+async function host(t,fetcher,cache={},autoRefresh=false,selected=['11',CDS_ID]){
  const writes=[];
- let state={mode:'latest',autoRefresh,selected:['11',CDS_ID]};
+ let state={mode:'latest',autoRefresh,selected};
  const store={snapshot:async()=>structuredClone({state,cache}),warnings:[],
    update:async p=>(state={...state,...p}),putSeries:async(id,s)=>{writes.push(id);cache[id]=s;},close:async()=>{}};
  const app=await createApp({env:{APP_PASSWORD:auth,FMP_API_KEY:secret},store,fetcher});
@@ -29,7 +29,7 @@ async function host(t,fetcher,cache={},autoRefresh=false){
  const Cookie=login.headers.get('set-cookie').split(';')[0];
  const call=async(name,arg=null)=>(await fetch(origin+'/api/'+name,{method:'POST',
    headers:{Cookie,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(arg)})).json();
- return {call,refresh:id=>call('refresh-one',{id}),cache,writes};
+ return {call,diagnostics:async()=>(await fetch(origin+'/api/diagnostics/kpis',{headers:{Cookie}})).json(),refresh:id=>call('refresh-one',{id}),cache,writes};
 }
 test('Manual and scheduled CDS and Treasury refreshes wait for one provider result and one write each',async t=>{
  const cds=Promise.withResolvers(),treasury=Promise.withResolvers();
@@ -93,7 +93,7 @@ const table=(annual=false)=>'<h1>S&amp;P 500 PE Ratio</h1><table id="datatable">
 }).join('')+'</table>';
 test('P/E recovers from a connection failure and keeps monthly frequency',async()=>{
  let calls=0;
- const result=await fetchValuation(def('51'),{fetcher:async()=>{if(!calls++)throw Error(secret);return new Response(table());}});
+ const result=await fetchValuation(def('51'),{fetcher:async url=>{if(url===TESTFOLIO_URL)return new Response('',{status:503});if(!calls++)throw Error(secret);return new Response(table());}});
  assert.equal(calls,2);assert.equal(result.observations.length,13);assert.equal(result.sourceUrl,PE_URL);
 });
 test('P/E backup uses only the newest estimate, keeps monthly history and refuses an older source',async()=>{
@@ -102,7 +102,7 @@ test('P/E backup uses only the newest estimate, keeps monthly history and refuse
  const result=await fetchValuation(def('51'),{previousSeries:old,fetcher:async url=>{
    calls.push(url);return url===PE_URL?new Response('',{status:503}):new Response(table(true));
  }});
- assert.deepEqual(calls,[PE_URL,PE_URL,PE_YEAR_URL]);
+ assert.deepEqual(calls,[TESTFOLIO_URL,PE_URL,PE_URL,PE_YEAR_URL]);
  assert.deepEqual(result.observations,[...old.observations,{date:today(),value:25.3}]);
  assert.equal(result.sourceUrl,PE_YEAR_URL);assert.match(result.providerWarning,/annual table/);
  await assert.rejects(fetchValuation(def('51'),{previousSeries:result,fetcher:async()=>new Response(table().replace(/<tr>.*?<\/tr>/,''))}),/older/);
@@ -111,7 +111,7 @@ test('P/E never retries denials, rate limits, cancellation or imports',async()=>
  for(const status of [401,403,429]){
   let calls=0;
   await assert.rejects(fetchValuation(def('51'),{fetcher:async()=>{calls++;return new Response(secret,{status});}}),new RegExp(String(status)));
-  assert.equal(calls,1);
+  assert.equal(calls,2); // one attempt per independent host
  }
  const fetcher=async()=>assert.fail('unexpected request');
  await assert.rejects(fetchValuation(def('51'),{fetcher,signal:AbortSignal.abort()}),/cancelled/);
@@ -183,4 +183,56 @@ test('FMP Light maps BRK.A to BRK-A and never accepts Class B prices',async()=>{
  assert.equal(series.observations.at(-1).value,100/6);
  assert.match(series.coverageNote,/GOOG, BRK[.]A, ASML/);
  assert.equal(series.missing,202);
+});
+
+const lastWeekday=(days=0)=>{
+ const day=new Date(Date.now()-days*86400000);
+ while([0,6].includes(day.getUTCDay()))day.setUTCDate(day.getUTCDate()-1);
+ return day;
+};
+const stamp=(date,month='short')=>date.toLocaleDateString('en-US',{timeZone:'UTC',month,year:'numeric',...(month==='short'?{day:'numeric'}:{})});
+const monthlyPE=Array.from({length:24},(_,i)=>{
+ const day=lastWeekday();
+ day.setUTCDate(1);day.setUTCMonth(day.getUTCMonth()-i-3);
+ return '<tr><th><time datetime="'+day.toISOString().slice(0,10)+'">'+stamp(day,'long')+'</time></th><td class="numeric">23.45</td></tr>';
+}).join('');
+const primaryPE=(day=lastWeekday())=>'<h1>S&amp;P 500 PE Ratio by Month</h1><span>Latest estimate · '+stamp(day)+'</span><strong>25.10</strong><table>'+monthlyPE+'</table>';
+test('Primary trailing P/E keeps prior monthly values and the dated estimate across refreshes',async()=>{
+ const last=lastWeekday().toISOString().slice(0,10);
+ const old={sourceUrl:PE_URL,historyQuality:'latest-revised',observations:[{date:monthlyPE.match(/datetime="([^"]+)/)[1],value:22}]};
+ const run=previousSeries=>fetchValuation(def('51'),{previousSeries,fetcher:async url=>{
+  assert.equal(url,TESTFOLIO_URL);return new Response(primaryPE());
+ }});
+ const result=await run(old);
+ assert.equal(result.sourceUrl,TESTFOLIO_URL);
+ assert.match(result.latestSource,/Testfolio/);
+ assert.match(result.source,/Multpl/);
+ assert.equal(result.observations.length,25);
+ assert.deepEqual(result.observations.at(-2),old.observations[0]);
+ assert.equal(result.observations.at(-1).date,last);
+ assert.equal(result.observations.at(-1).value,25.1);
+ assert.deepEqual((await run(result)).observations,result.observations);
+});
+test('Reject mislabeled, duplicate, stale, malformed or regressing P/E and retain the cache',async()=>{
+ const old={historyQuality:'latest-revised',sourceUrl:TESTFOLIO_URL,observations:[{date:today(),value:23}]};
+ const before=structuredClone(old);
+ for(const html of [primaryPE().replace('500 PE','500 Forward PE'),primaryPE()+primaryPE(),
+  primaryPE().replace('25.10','-4'),primaryPE().replace('25.10','25%'),
+  primaryPE(lastWeekday(12)),primaryPE(lastWeekday(1)),primaryPE(new Date(Date.now()+86400000))]){
+  await assert.rejects(fetchValuation(def('51'),{previousSeries:old,fetcher:async url=>url===TESTFOLIO_URL?new Response(html):new Response('',{status:403})}),/Cached P\/E retained/);
+  assert.deepEqual(old,before);
+ }
+});
+test('Authenticated bootstrap triggers the selected P/E without a manual refresh and diagnostics report it',async t=>{
+ const old={historyQuality:'latest-revised',sourceUrl:PE_URL,retrievedAt:'2024-01-02T00:00:00Z',observations:[{date:'2024-01-01',value:20}]};
+ let calls=0;
+ const app=await host(t,async url=>{assert.equal(url,TESTFOLIO_URL);calls++;return new Response(primaryPE());},
+  {'51':old,[CDS_ID]:{retrievedAt:new Date().toISOString()}},true,['51']);
+ await app.call('bootstrap');
+ for(let i=0;i<100&&!app.writes.length;i++)await delay(10);
+ assert.deepEqual(app.writes,['51']);
+ const record=(await app.diagnostics()).result.kpis.find(k=>k.id==='51');
+ assert.equal(record.value,25.1);assert.equal(record.sourceUrl,TESTFOLIO_URL);assert.match(record.source,/Testfolio/);
+ assert.equal(record.observationDate,lastWeekday().toISOString().slice(0,10));
+ await app.call('bootstrap');await delay(40);assert.equal(calls,1);
 });
