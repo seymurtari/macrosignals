@@ -44,12 +44,12 @@ export async function createApp({env=process.env,fetcher=fetch,store:givenStore}
         if(closed)break;
         // A manual refresh can finish while an earlier KPI in this batch runs.
         if(inFlight.has(id)||!automaticIds(catalogue,state,cache,refreshAttempts).includes(id))continue;
-        try{await api('refresh-one',{id});}catch(e){console.warn(`Auto-refresh ${id}: ${e.message}`);}
+        try{await api('refresh-one',{id},true);}catch(e){console.warn(`Auto-refresh ${id}: ${e.message}`);}
       }
     }catch(e){console.warn(`Auto-refresh check: ${e.message}`);}
     finally{autoRunning=false;}
   }
-  async function refreshOne(def){
+  async function refreshOne(def,automatic){
     const {state,cache}=await store.snapshot(),previousSeries=cache[def.id];
     const imported=series=>['user-first-release','import-revised'].includes(series?.historyQuality);
     if(imported(previousSeries))throw Error('Imported history is preserved. Remove it or select a different series.');
@@ -75,6 +75,7 @@ export async function createApp({env=process.env,fetcher=fetch,store:givenStore}
         signal:AbortSignal.any([shutdown.signal,AbortSignal.timeout(55000)])},new Map());
     }
     if(closed)throw Error('Server is shutting down.');
+    if(def.id==='51')series.refreshMode=automatic?'automatic':'manual';
     await store.putSeries(def.id,series);
     if(series.coverageStatus==='unavailable')throw Error(series.providerWarning);
     await store.update({lastRefresh:new Date().toISOString()});
@@ -82,16 +83,37 @@ export async function createApp({env=process.env,fetcher=fetch,store:givenStore}
   }
   async function body(req,limit=13000000){let size=0;const chunks=[];for await(const part of req){size+=part.length;if(size>limit)throw Error('Upload exceeds the allowed size.');chunks.push(part);}return Buffer.concat(chunks).toString('utf8');}
   const send=(res,status,data,type='application/json')=>{res.writeHead(status,{'Content-Type':type});res.end(type==='application/json'?JSON.stringify(data):data);};
-  const api=async(name,arg)=>{
+  const api=async(name,arg,automatic=false)=>{
     if(name==='fmp-check')return fmp.inspect();
-    if(name==='bootstrap'){const snapshot=await store.snapshot();setTimeout(runAutoRefresh,0).unref();return {catalogue,sources,...snapshot,state:restorePreferences(snapshot.state,defaults),hasKey:!!env.FRED_API_KEY,secureVault:false,warnings:store.warnings,version:build.version,build,platform:'web'};}
+    if(name==='bootstrap'){
+      let snapshot=await store.snapshot();
+      const {state,cache}=snapshot,pe=cache['51'];
+      // Revalidate legacy P/E rows once to record their refresh provenance.
+      // Honor selection, the enable switch, import protection and retry limits.
+      const schedulingCache=pe&&!pe.refreshMode?{...cache,'51':{...pe,retrievedAt:null}}:cache;
+      if(automaticIds(catalogue,state,schedulingCache,refreshAttempts).includes('51')){
+        // Autoscale may suspend timers as soon as the HTTP response finishes.
+        // Join any running check and return its new snapshot on the first load.
+        // Slow providers must not hold up the entire dashboard indefinitely.
+        let timer;
+        try{
+          const refreshed=await Promise.race([
+            api('refresh-one',{id:'51'},true),
+            new Promise(resolve=>{timer=setTimeout(()=>resolve(null),6500);})
+          ]);
+          if(refreshed)snapshot=await store.snapshot();
+        }catch(e){console.warn('Auto-refresh 51:',e.message);}
+        finally{clearTimeout(timer);}
+      }
+      setTimeout(runAutoRefresh,0).unref();
+      return {catalogue,sources,...snapshot,state:restorePreferences(snapshot.state,defaults),hasKey:!!env.FRED_API_KEY,secureVault:false,warnings:store.warnings,version:build.version,build,platform:'web'};}
     if(name==='save'){const state=await store.update(validatedPatch(arg));if(arg?.autoRefresh)setTimeout(runAutoRefresh,0).unref();return state;}
     if(name==='refresh-one'){
       const def=catalogue.find(k=>k.id===arg?.id);if(!def||!['fred','sp500-pe','ssga','tacirler-cds','bundesbank','ecb','fmp'].includes(def.adapter))throw Error('This KPI requires CSV import.');
       const pending=inFlight.get(def.id);
       if(pending)return pending;
       // All callers on this server await the same write and see the same outcome.
-      const operation=refreshOne(def).finally(()=>{
+      const operation=refreshOne(def,automatic).finally(()=>{
         refreshAttempts.set(def.id,Date.now());
         inFlight.delete(def.id);
       });

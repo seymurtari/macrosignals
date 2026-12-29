@@ -228,11 +228,33 @@ test('Authenticated bootstrap triggers the selected P/E without a manual refresh
  let calls=0;
  const app=await host(t,async url=>{assert.equal(url,TESTFOLIO_URL);calls++;return new Response(primaryPE());},
   {'51':old,[CDS_ID]:{retrievedAt:new Date().toISOString()}},true,['51']);
- await app.call('bootstrap');
- for(let i=0;i<100&&!app.writes.length;i++)await delay(10);
+ const boot=await app.call('bootstrap');
+ assert.equal(boot.result.cache['51'].refreshMode,'automatic');
+ assert.equal(boot.result.cache['51'].observations.at(-1).value,25.1);
  assert.deepEqual(app.writes,['51']);
  const record=(await app.diagnostics()).result.kpis.find(k=>k.id==='51');
- assert.equal(record.value,25.1);assert.equal(record.sourceUrl,TESTFOLIO_URL);assert.match(record.source,/Testfolio/);
+ assert.equal(record.refreshMode,'automatic');assert.equal(record.value,25.1);assert.equal(record.sourceUrl,TESTFOLIO_URL);assert.match(record.source,/Testfolio/);
  assert.equal(record.observationDate,lastWeekday().toISOString().slice(0,10));
  await app.call('bootstrap');await delay(40);assert.equal(calls,1);
+});
+test('P/E migration rechecks an unmarked cache once across concurrent loads, then respects manual results',async t=>{
+ const legacy={historyQuality:'latest-revised',sourceUrl:TESTFOLIO_URL,retrievedAt:new Date().toISOString(),observations:[{date:lastWeekday().toISOString().slice(0,10),value:25}]};
+ let calls=0;
+ const app=await host(t,async url=>{assert.equal(url,TESTFOLIO_URL);calls++;await delay(60);return new Response(primaryPE());},
+   {'51':legacy,[CDS_ID]:{retrievedAt:new Date().toISOString()}},true,['51']);
+ const results=await Promise.all([app.call('bootstrap'),app.call('bootstrap')]);
+ for(const r of results)assert.equal(r.result.cache['51'].refreshMode,'automatic');
+ assert.equal(calls,1);
+ await app.refresh('51');
+ const again=await app.call('bootstrap');
+ assert.equal(again.result.cache['51'].refreshMode,'manual');
+ assert.equal(calls,2);
+});
+test('P/E bootstrap tolerates failure and does not stamp or repeatedly retry old data',async t=>{
+ const old={historyQuality:'latest-revised',retrievedAt:'2024-01-02T00:00:00Z',observations:[{date:'2024-01-01',value:22}]};
+ let calls=0;
+ const app=await host(t,async url=>{if(url===TESTFOLIO_URL||url===PE_URL||url===PE_YEAR_URL)calls++;return new Response('',{status:403});},
+  {'51':old,[CDS_ID]:{retrievedAt:new Date().toISOString()}},true,['51']);
+ for(let i=0;i<2;i++)assert.deepEqual((await app.call('bootstrap')).result.cache['51'],old);
+ assert.equal(calls,2);assert.deepEqual(app.writes,[]);
 });

@@ -61,6 +61,7 @@ export function kpiDiagnostics(catalogue,snapshot,build,now=new Date()){
       observationDateBasis:['reported-opening','report-date'].includes(last?.observationDateBasis)?last.observationDateBasis:null,
       sourcePublishedAt:timestamp(last?.sourcePublishedAt),sourceFirstSeenAt:timestamp(last?.sourceFirstSeenAt),
       retrievedAt:timestamp(series?.retrievedAt),
+      ...(def.id==='51'&&['automatic','manual'].includes(series?.refreshMode)?{refreshMode:series.refreshMode}:{}),
       historyQuality:qualities.has(series?.historyQuality)?series.historyQuality:null,
       imported:['user-first-release','import-revised'].includes(series?.historyQuality),
       refreshSupported:adapters.has(def.adapter),
