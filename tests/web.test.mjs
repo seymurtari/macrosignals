@@ -63,6 +63,23 @@ test('Web authentication protects assets and data; imports/settings survive rest
   const button=text=>[...dom.window.document.querySelectorAll('button')].find(b=>b.textContent.trim()===text);
   button('KPI catalogue').click();await wait(()=>dom.window.document.querySelectorAll('.group-header').length===20);
   button('Settings & backup').click();await wait(()=>dom.window.document.querySelector('form[action="/logout"]'));
+  const live=await (await fetch(app.url+'/api/version',{headers:{Cookie:cookie2}})).json();
+  const manifest=JSON.parse(await readFile(new URL('../dist-web/build-info.json',import.meta.url),'utf8'));
+  assert.equal(manifest.version,JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8')).version);
+  assert.deepEqual(live,{ok:true,result:manifest});
+  assert.deepEqual(snapshot.result.build,manifest);
+  assert.equal(reopened.result.version,manifest.version);
+  const panel=dom.window.document.querySelector('.web-build');
+  assert.equal(panel.querySelector('time').dateTime,manifest.builtAt);
+  assert.equal(panel.querySelector('dd').textContent,manifest.version);
+  assert.equal(panel.querySelector('code').textContent,manifest.commit??(manifest.source==='dirty'?'Uncommitted changes':'Unknown'));
+  button('Check live version').click();
+  await wait(()=>panel.textContent.includes(manifest.commit?'live server matches':'cannot identify'));
+  const originalFetch=dom.window.fetch;
+  dom.window.fetch=(url,opts)=>url==='/api/version'?Response.json({ok:true,result:{...manifest,builtAt:'2031-01-01T00:00:00.000Z'}}):originalFetch(url,opts);
+  button('Check live version').click();
+  await wait(()=>panel.textContent.includes('server build has changed'));
+  dom.window.fetch=originalFetch;
   assert.match(dom.window.document.body.textContent,/Manage FRED_API_KEY in Replit Secrets/);
   assert.ok(!dom.window.document.querySelector('input[placeholder="32-character key"]'));
   const logout=await fetch(app.url+'/logout',{method:'POST',headers:{Origin:app.url,Cookie:cookie2},redirect:'manual'});assert.match(logout.headers.get('set-cookie'),/Max-Age=0/);
@@ -91,6 +108,7 @@ test('Web worker returns a frozen research snapshot and server refresh preserves
  try{
  const cookie=await login(app);
  const testResult=await (await rpc(app,cookie,'backtest',{featureIds:['9'],horizon:6,drawdown:.1})).json();
+ assert.equal(testResult.result.version,JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8')).version);
  assert.equal(testResult.ok,true,testResult.error);assert.equal(testResult.result.analysis.holdout.n,24);assert.deepEqual(testResult.result.observations['9'],f.cache.a);
  assert.equal((await rpc(app,cookie,'refresh-one',{id:'9'})).status,400);
  const refresh=await (await rpc(app,cookie,'refresh-one',{id:'13'})).json();assert.equal(refresh.ok,true,refresh.error);assert.equal(cache['13'].observations.length,2);

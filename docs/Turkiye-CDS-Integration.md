@@ -1,6 +1,6 @@
 # Türkiye five-year USD sovereign CDS — integration and source decision
 
-**Review date:** 28 November 2026. **KPI:** `tr-cds-5y-usd`, priority 172; daily level, basis points; opt-in, existing Credit & banking group. This is the spread for five-year USD sovereign credit protection, not a USD bond yield, a default probability, an upfront price, or a TRY contract. 100 bp = 1 percentage point. A 300 bp spread remains 300 in the CSV, not 3 or 0.03.
+**Provider review:** 28 November 2026. **Implementation updated:** 29 December 2026. **KPI:** `tr-cds-5y-usd`, priority 172; daily level, basis points; opt-in, existing Credit & banking group. The target is five-year USD sovereign credit protection; the public bulletin does not independently verify its contract currency. A CDS spread is distinct from a bond yield, default probability or upfront price. 100 bp = 1 percentage point. A 300 bp spread remains 300 in the CSV, not 3 or 0.03.
 
 ## Provider verification and cost
 
@@ -16,9 +16,9 @@
 
 ## Integration decision
 
-MacroSignals checks Tacirler Yatırım’s daily bulletin directory hourly while the app is running, and checks when the web app wakes. This runs independently of the watchlist and general auto-refresh preference. The parser accepts an explicit Türkiye five-year CDS opening quote in basis points and the date of its bulletin. The bulletin does not specify settlement currency or an ICE contract identifier. The series is indicative and may differ from an end-of-day USD dealer quote.
+MacroSignals checks Tacirler Yatırım’s daily bulletin directory hourly while the app is running, and checks when the web app wakes. This runs independently of the watchlist and general auto-refresh preference. The parser accepts an explicit Türkiye five-year CDS opening quote or a supported approximate current quotation in basis points and the date of its bulletin. Approximate levels are displayed with ≈ and stored with approximate:true. Their quote date is inferred from the report date and availableDate is null; this does not assert a verified fixing or first-release date. The bulletin does not specify settlement currency or an ICE contract identifier. The series is indicative and may differ from an end-of-day USD dealer quote.
 
-The latest bulletin link and dated observations are saved with the series. Corrections replace same-date values, missing publications leave a gap, and fetch failures preserve prior data. The freshness indicator uses a 24-hour upper bound measured from midnight in Istanbul on the observation day. Existing manually imported series retain their distinct history and source. A sleeping Autoscale instance checks again when it wakes.
+The latest bulletin link and dated observations are saved with the series. Corrections replace same-date values, missing publications leave a gap, and fetch failures preserve prior data. A newer, independently verified and comparable source quotation starts the 24-hour allowance at its known publication time. A first-seen record older than 24 hours can establish a conservative minimum overdue interval, but never an exact publication timestamp. Without such evidence the status is Source timing unverified; neither bulletin midnight nor retrieval time establishes a breach. Weekends and holidays do not invent a new expected bulletin. sourceFirstSeenAt is retained for unchanged observations and separated from sourcePublishedAt, which remains null when unknown. Existing manually imported series retain their distinct history and source. A sleeping Autoscale instance checks again when it wakes.
 
 ## Import steps
 
@@ -34,4 +34,4 @@ Request a written quote for exactly one series: Republic of Türkiye, five-year 
 
 ## Verification
 
-Run `node --test tests/turkey-cds.test.mjs`, then `npm test`, `npm run check`, `npm run build:web`, and `npm run build` in the complete checkout. Validate the actual UI and production storage with a permitted sample in an isolated development workspace before deploying. This patch requires no actual licensed observations to run its tests; all numerical fixtures are synthetic.
+Run `node --test tests/turkey-cds.test.mjs`, then `npm test`, `npm run check`, `npm run build:web`, and `npm run build` in the complete checkout. Validate the actual UI and production storage with a permitted sample in an isolated development workspace before deploying. No licensed market dataset is required to run the tests. The 24, 25 and 28 December 2026 parser fixtures contain short excerpts verified against indexed official Tacirler pages, with synthetic HTML wrappers; other scenarios are synthetic. Direct bulletin downloads and a live provider refresh were not verified by these fixtures. See tests/fixtures/tacirler-cds-2026-12.json and [KPI monitoring](KPI-Monitoring.md).

@@ -1,0 +1,21 @@
+{
+  "provenance": "Short excerpts verified on 2026-12-29 against indexed official Tacirler pages. Direct HTML/PDF retrieval was unavailable. Test HTML wrappers are synthetic; no full bulletin is reproduced.",
+  "timingLimitations": "Only the bulletin date is verified. The source excerpts do not establish a publication clock time, quote timestamp, USD denomination or contract convention.",
+  "cases": [
+    {
+      "reportDate": "2026-12-24",
+      "url": "https://tacirler.com.tr/gunluk-bulten--5347",
+      "excerpt": "Türkiye 5 yıl vadeli CDS primleri 280 baz puan civarında."
+    },
+    {
+      "reportDate": "2026-12-25",
+      "url": "https://tacirler.com.tr/gunluk-bulten--5355",
+      "excerpt": "Türkiye 5 yıl vadeli CDS primleri 280 baz puan civarında."
+    },
+    {
+      "reportDate": "2026-12-28",
+      "url": "https://tacirler.com.tr/gunluk-bulten--5359",
+      "excerpt": "Türkiye 5 yıl vadeli CDS primleri 280 baz puan civarında yatay seyrini sürdürüyor."
+    }
+  ]
+}

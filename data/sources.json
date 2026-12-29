@@ -220,11 +220,11 @@
     "name": "Tacirler Yatırım · Türkiye five-year CDS",
     "kind": "free",
     "annualCost": "Public daily bulletin",
-    "coverage": "Dated morning CDS premium in basis points",
+    "coverage": "Dated opening or approximate current CDS levels in basis points",
     "integration": "Automatic hourly check of daily market reports",
     "chrome": "No sign-in required",
     "url": "https://tacirler.com.tr/arastirma/tum-bultenler/",
-    "note": "Reported morning observation, not an official closing settlement. Publication may pause on holidays.",
-    "priceDate": "2026-12-08"
+    "note": "Indicative bulletin level; approximate quotes are marked. The source does not establish USD contract terms or an exact publication time. Publication may pause on holidays.",
+    "priceDate": "2026-12-29"
   }
 ]

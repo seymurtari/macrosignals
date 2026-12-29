@@ -1,5 +1,6 @@
-import {validDate,today} from './series.mjs';
+import {validDate,today,latestObservation} from './series.mjs';
 export const PE_URL='https://www.multpl.com/s-p-500-pe-ratio/table/by-month';
+export const PE_YEAR_URL='https://www.multpl.com/s-p-500-pe-ratio/table/by-year';
 export const PCF_URL='https://www.ssga.com/us/en/individual/etfs/state-street-spdr-sp-500-etf-trust-spy';
 const plain=s=>s.replace(/&#x([0-9a-f]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16))).replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n))).replace(/<[^>]*>/g,' ').replace(/&(?:nbsp|ensp|emsp);|&#160;/g,' ').replace(/\s+/g,' ').trim();
 function sourceDate(s){
@@ -18,7 +19,7 @@ export function parsePE(html){
   if(cells.length!==2)throw Error('P/E source row format changed.');
   // Explicit historical gaps are allowed; never turn them into zeroes.
   if(/^(?:N\/A|NA|—|-)$/.test(plain(cells[1])))continue;
-  points.push({date:sourceDate(cells[0]),value:ratio(cells[1])});
+  points.push({date:sourceDate(cells[0]),value:ratio(plain(cells[1]).replace(/^†?\s*\(Estimate\)\s*/i,''))});
  }
  if(points.length<12||new Set(points.map(p=>p.date)).size!==points.length)throw Error('P/E history is incomplete or duplicated.');
  const from=new Date();from.setUTCFullYear(from.getUTCFullYear()-20);
@@ -32,17 +33,62 @@ export function parsePCF(html){
  if(!stamp||rows.length!==1)throw Error('Index cash-flow ratio or its date is missing.');
  return [{date:sourceDate(stamp),value:ratio(rows[0].match(/<td\b[^>]*>([\s\S]*?)<\/td>/i)?.[1]||'')}];
 }
+async function requestTable(url,fetcher,signal){
+ const timeout=AbortSignal.timeout(url===PCF_URL?30000:8000);
+ let response;
+ try{
+  response=await fetcher(url,{signal:signal?AbortSignal.any([signal,timeout]):timeout,
+   headers:{'User-Agent':'MacroSignals/0.1 (personal economic research)'}});
+ }catch{throw Error('Valuation source unreachable. Cached data retained.');}
+ if(!response.ok){
+  const failure=Error('Valuation source returned HTTP '+response.status+'. Cached data retained.');
+  failure.stop=response.status>=400&&response.status<500&&![404,408,410].includes(response.status);
+  throw failure;
+ }
+ let html;
+ try{html=await response.text();}catch{throw Error('Valuation download interrupted. Cached data retained.');}
+ if(html.length>4_000_000)throw Error('Valuation response is too large.');
+ return html;
+}
+
+async function loadPE(fetcher,signal,previousSeries){
+ const prior=previousSeries?.historyQuality==='latest-revised'&&[PE_URL,PE_YEAR_URL].includes(previousSeries.sourceUrl)
+   ?previousSeries.observations||[]:[];
+ const last=latestObservation(prior);
+ // The annual table carries the same trailing P/E estimate. Its annual
+ // history must never replace monthly data or populate missing months.
+ for(const url of [PE_URL,PE_URL,PE_YEAR_URL]){
+  if(signal?.aborted)throw Error('Refresh cancelled.');
+  try{
+   const html=await requestTable(url,fetcher,signal);
+   const rows=parsePE(html);
+   const latest=rows.at(-1);
+   if(!latest||Date.now()-Date.parse(latest.date)>45*86400000||latest.date<(last?.date||''))
+    throw Error('Multpl returned older P/E data. Cached readings retained.');
+   if(url===PE_URL)return {url,observations:rows};
+   // Do not mislabel an ordinary January annual data point as a current estimate.
+   const firstRow=html.match(/<table\b[^>]*\bid=["']datatable["'][^>]*>[\s\S]*?<td\b[^>]*>([\s\S]*?)<\/td>\s*<td\b[^>]*>([\s\S]*?)<\/td>/i);
+   if(!firstRow||sourceDate(firstRow[1])!==latest.date||!/(?:†|\(Estimate\))/.test(plain(firstRow[2])))
+    throw Error('Multpl has no dated trailing P/E estimate. Cached readings retained.');
+   const byDate=new Map(prior.map(p=>[p.date,p]));
+   byDate.set(latest.date,latest);
+   return {url,observations:[...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date)),
+    providerWarning:'Multpl monthly table unavailable. Only the latest dated P/E was read from its annual table.'};
+  }catch(error){
+   if(signal?.aborted)throw Error('Refresh cancelled.');
+   if(error.stop||url===PE_YEAR_URL)throw error;
+  }
+ }
+}
+
 export async function fetchValuation(def,{fetcher=fetch,signal,previousSeries}={}){
  if(previousSeries&&['user-first-release','import-revised'].includes(previousSeries.historyQuality))throw Error('Imported valuation history is preserved. Remove it before enabling provider refresh.');
- const url=def.adapter==='multpl'?PE_URL:PCF_URL;
- let response;try{response=await fetcher(url,{signal:signal||AbortSignal.timeout(30000),headers:{'User-Agent':'MacroSignals/0.1 (personal economic research)'}});}catch{throw Error('Could not reach the valuation source. Cached data is preserved.');}
- if(!response.ok)throw Error(`Valuation source returned HTTP ${response.status}. Retry later; cached data is preserved.`);
- const html=await response.text();if(html.length>4_000_000)throw Error('Valuation response is too large.');
- let observations=def.adapter==='multpl'?parsePE(html):parsePCF(html);
+ let {url,observations,providerWarning}=def.adapter==='multpl'?await loadPE(fetcher,signal,previousSeries):
+  {url:PCF_URL,observations:parsePCF(await requestTable(PCF_URL,fetcher,signal))};
  const last=observations.at(-1);if(!last||Date.now()-Date.parse(last.date)>45*86400000)throw Error('Valuation source has not published recent data. Cached data is preserved.');
  if(def.adapter==='ssga'&&previousSeries?.sourceUrl===url&&previousSeries.historyQuality==='latest-revised'){
   const byDate=new Map(previousSeries.observations.map(p=>[p.date,p]));for(const p of observations)byDate.set(p.date,p);
   observations=[...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date));
  }
- return {id:def.id,observations,historyQuality:'latest-revised',sourceUrl:url,source:def.source,unit:def.unit,frequency:def.frequency,retrievedAt:new Date().toISOString(),missing:0,components:[],transform:'level'};
+ return {id:def.id,observations,historyQuality:'latest-revised',sourceUrl:url,source:def.source,providerWarning,unit:def.unit,frequency:def.frequency,retrievedAt:new Date().toISOString(),missing:0,components:[],transform:'level'};
 }

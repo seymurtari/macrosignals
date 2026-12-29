@@ -4501,7 +4501,7 @@
     "currency": "USD",
     "frequency": "daily",
     "source": "Tacirler Yatırım · daily bulletin",
-    "why": "Five-year Türkiye sovereign CDS premium in basis points. The daily bulletin reports the morning market level. Higher values indicate higher quoted credit protection costs.",
+    "why": "Indicative five-year Türkiye sovereign CDS premium in basis points, reported in daily bulletins. Approximate levels are marked explicitly. Higher values indicate higher quoted credit protection costs.",
     "series": [
       "Türkiye 5Y CDS"
     ],
@@ -4512,9 +4512,9 @@
     "adapter": "tacirler-cds",
     "default": false,
     "paidHint": false,
-    "rights": "Attributed morning market observation from the public Tacirler Yatırım daily bulletin. The report does not specify the currency or contractual terms of its underlying benchmark. Licensed CSV imports are kept separate.",
+    "rights": "Attributed public Tacirler Yatırım bulletin level. USD is the target definition; the bulletin does not establish currency or contractual terms. Approximate quotes use the report date as an inferred quote date. Licensed CSV imports remain separate.",
     "url": "https://tacirler.com.tr/arastirma/tum-bultenler/",
     "feature": "level",
-    "historyNote": "Checks hourly while running and on wake, even when untracked. Uses the report date for explicit morning quotes. Freshness expires 24 hours after the start of the quoted Istanbul date, a conservative bound for a morning quote. Older observations remain visible, including on weekends. History grows from actual dated bulletins."
+    "historyNote": "Checks hourly while running and on wake, even when untracked. Accepts dated opening quotes and explicitly marked approximate current levels. Exact source publication time and first-seen time are kept separate. A 24-hour refresh breach requires a newer comparable source observation and evidence of its availability; bulletin age alone is not a breach. Holidays and missing publications do not advance observation dates. History grows from actual dated bulletins."
   }
 ]

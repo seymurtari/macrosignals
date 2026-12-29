@@ -1,5 +1,14 @@
 export const DAY = 86400000;
 export function validDate(s) { return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0,10) === s; }
+// Read legacy caches without assuming their rows are ordered. Preserve a
+// malformed object when no dated point exists so callers can report invalid
+// data instead of silently certifying an older or missing reading.
+export function latestObservation(points) {
+  if(!Array.isArray(points)||!points.length)return null;
+  let last=null;
+  for(const point of points)if(point&&typeof point==='object'&&validDate(point.date)&&(!last||point.date>=last.date))last=point;
+  return last||points.findLast(p=>p&&typeof p==='object')||{date:'invalid',value:null};
+}
 export const today = () => new Date().toISOString().slice(0,10);
 export const addDays = (s,n) => new Date(Date.parse(s)+n*DAY).toISOString().slice(0,10);
 export const monthIndex = s => +s.slice(0,4)*12 + +s.slice(5,7)-1;

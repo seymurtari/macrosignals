@@ -19,13 +19,29 @@ export function createFmpKpis({apiKey='',fetcher=fetch,now=Date.now}={}){
    const url=new URL('https://financialmodelingprep.com/stable/'+paths[kind]);url.searchParams.set('symbol',symbol);
    if(kind==='prices'){const start=new Date(now());start.setUTCFullYear(start.getUTCFullYear()-5);const from=start.toISOString().slice(0,10);const end=new Date(now()-(symbol==='ANT'?86400000:0)).toISOString().slice(0,10);url.searchParams.set('from',symbol==='ANT'&&from<ANT_IPO_DATE?ANT_IPO_DATE:from);url.searchParams.set('to',end);}
    else if(kind!=='profile'){url.searchParams.set('period','annual');url.searchParams.set('limit','5');}
-   const response=await fetcher(url.toString(),{headers:{apikey:apiKey.trim(),Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(12000)});
+   const request=async()=>{
+     try{return await fetcher(url.toString(),{headers:{apikey:apiKey.trim(),Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(12000)});}
+     catch{throw Error('FMP network request failed.');}
+   };
+   let response=await request(),full=false;
+   // Both routes use the same account, exact listing and historical window.
+   // Use only the close field from Full, never a dividend-adjusted substitute.
+   if(kind==='prices'&&FMP_SYMBOLS.includes(symbol)&&[402,403].includes(response.status)&&now()>=blockedUntil){
+     await response.body?.cancel();
+     url.pathname='/stable/historical-price-eod/full';
+     full=true;
+     response=await request();
+   }
    if([401,429].includes(response.status))blockedUntil=now()+86400000;
-   if(!response.ok)throw Error([402,403].includes(response.status)?'FMP access restricted for this symbol or endpoint.':response.status===429?'FMP request rate or allowance reached.':response.status===401?'FMP rejected the API key.':'FMP provider request failed.');
+   if(!response.ok){
+     await response.body?.cancel();
+     throw Error([402,403].includes(response.status)?'FMP access restricted for '+symbol+' ('+(full?'Light and Full EOD':kind)+').':response.status===429?'FMP request rate or allowance reached.':response.status===401?'FMP rejected the API key.':'FMP provider request failed.');
+   }
    let text='',bytes=0;const reader=response.body.getReader(),decoder=new TextDecoder();
    while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.length;if(bytes>4000000){await reader.cancel();throw Error('FMP response too large.');}text+=decoder.decode(value,{stream:true});}text+=decoder.decode();
    let payload;try{payload=JSON.parse(text);}catch{throw Error('FMP returned invalid JSON.');}
    if(!Array.isArray(payload))throw Error('FMP did not return an entitled dataset.');
+   if(full)payload=payload.map(r=>({symbol:r?.symbol,date:r?.date,price:r?.close}));
    if(kind==='profile'){
     if(payload.length!==1||!antProfile(payload[0]))throw Error('FMP ANT identity not verified: expected Anthropic CIK 2130357, Nasdaq, USD.');
     return {rows:payload,rejected:0,checkedAt:new Date(now()).toISOString()};
@@ -33,8 +49,13 @@ export function createFmpKpis({apiKey='',fetcher=fetch,now=Date.now}={}){
    const today=new Date(now()).toISOString().slice(0,10),seen=new Set();
    const rows=payload.filter(r=>r&&r.symbol===symbol&&validDate(r.date)&&(kind==='estimates'||r.date<=today)&&(symbol!=='ANT'||kind!=='prices'||(r.date>=ANT_IPO_DATE&&r.date<today&&numeric(r.price)&&r.price>0))&&(symbol!=='ANT'||kind!=='ratios'||r.date>=ANT_IPO_DATE)&&fields[kind].some(f=>numeric(r[f]))&&(kind==='prices'||kind==='estimates'||r.period==='FY')).sort((a,b)=>a.date.localeCompare(b.date)).filter(r=>{if(seen.has(r.date))return false;seen.add(r.date);return true;});
    if(!rows.length)throw Error('No valid dated rows for the requested symbol and annual period.');
-   return {rows,rejected:payload.length-rows.length,checkedAt:new Date(now()).toISOString()};
-  })().catch(e=>{throw Error(e.message.startsWith('FMP')||e.message.startsWith('No valid')?e.message:'FMP network request failed.');});
+   return {rows,rejected:payload.length-rows.length,checkedAt:new Date(now()).toISOString(),full};
+  })().catch(e=>{
+    // Keep single-flight and short negative caching without pinning failures for a day.
+    const entry=cache.get(key);
+    if(entry?.promise===promise)entry.until=now()+300_000;
+    throw Error(e.message?.startsWith('FMP')||e.message?.startsWith('No valid')?e.message:'FMP network request failed.');
+  });
   cache.set(key,{until:now()+86400000,promise});return promise;
  }
  async function fetchMetric(def,{previousSeries,mode='latest'}={}){
@@ -61,7 +82,7 @@ export function createFmpKpis({apiKey='',fetcher=fetch,now=Date.now}={}){
     if(metric==='drawdown'&&i>=251)add(clean[i].date,100*(clean[i].price/Math.max(...clean.slice(i-251,i+1).map(r=>r.price))-1));
     if(metric==='volatility'&&i>=20){const returns=clean.slice(i-19,i+1).map((r,j)=>Math.log(r.price/clean[i-20+j].price)),mean=returns.reduce((a,b)=>a+b,0)/20;add(clean[i].date,100*Math.sqrt(252*returns.reduce((a,r)=>a+(r-mean)**2,0)/19));}
    }
-   note='Daily FMP price field; adjustment status unverified, not total return. Corporate actions may distort price-derived metrics. Windows use available sessions; warm-up omitted.';
+   note=(input.full?'FMP Full EOD close. ':'Daily FMP Light price. ')+'Adjustment status unverified, not total return. Corporate actions may distort price-derived metrics. Windows use available sessions; warm-up omitted.';
   }else if(revision){
    const date=input.checkedAt.slice(0,10),estimates=rows.filter(r=>r.date>date&&numeric(r.epsAvg)).map(r=>({period:r.date,eps:r.epsAvg}));
    if(!estimates.length)throw Error('No valid future annual epsAvg estimates.');

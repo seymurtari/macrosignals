@@ -89,6 +89,7 @@ test('Four-page desktop UI preserves selections, handles refresh errors, renders
  button('Analysis lab').click();await waitFor(()=>document.querySelector('.lab-tabs'));
  for(const name of ['Walk-forward test','Signal rules','Scenarios','Fed event study','Correlations & lags']){button(name).click();await tick();assert.ok(document.querySelector('.panel'));}
  button('Settings & backup').click();await waitFor(()=>document.querySelector('[role=dialog]'));
+ assert.equal(document.querySelector('.web-build'),null);
  assert.ok(document.activeElement.closest('[role=dialog]'));
  document.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await waitFor(()=>!document.querySelector('[role=dialog]'));
  button('Refresh data').click();await waitFor(()=>document.querySelector('[role=alert]')?.textContent.includes('Test network unavailable'));

@@ -6,13 +6,21 @@ export async function fetchFmpExtra(def,dataset,symbols,now){
  const m=def.fmpMetric,inputs=[],points=[];let missing=0,note='';
  const get=async(symbol,kind)=>{const d=await dataset(symbol,kind);inputs.push({symbol,kind,...d});missing+=d.rejected;return d.rows;};
  if(m==='basketBreadth'){
-  const histories=await Promise.all(symbols.map(async symbol=>{
+  const results=await Promise.allSettled(symbols.map(async symbol=>{
    const rows=(await get(symbol,'prices')).filter(r=>n(r.price)&&r.price>0);const map=new Map();
    for(let i=199;i<rows.length;i++){const avg=rows.slice(i-199,i+1).reduce((sum,r)=>sum+r.price,0)/200;map.set(rows[i].date,rows[i].price>avg);}
    return map;
   }));
+  const failed=results.filter(r=>r.status==='rejected');
+  if(failed.length){
+    const restricted=results.flatMap((r,i)=>r.status==='rejected'&&/access restricted/.test(r.reason.message)?[symbols[i]]:[]);
+    if(restricted.length===failed.length)throw Error('FMP access restricted for '+restricted.join(', ')+'. All six required.');
+    throw failed.find(r=>!/access restricted/.test(r.reason.message)).reason;
+  }
+  const histories=results.map(r=>r.value);
+  const full=inputs.filter(d=>d.full).map(d=>d.symbol).sort();
   for(const [date] of histories[0])if(histories.every(h=>h.has(date)))points.push({date,value:100*histories.filter(h=>h.get(date)).length/symbols.length,availableDate:null});
-  note='Fixed equal-weight basket: '+symbols.join(', ')+'. All six must have valid 200-session averages on the same date; missing members never reduce the denominator. Not market-wide breadth; current selected basket has selection/survivorship bias. Price adjustment status unverified.';
+  note=(full.length?'FMP Full EOD close used for '+full.join(', ')+'. ':'')+'Fixed equal-weight basket: '+symbols.join(', ')+'. All six must have valid 200-session averages on the same date; missing members never reduce the denominator. Not market-wide breadth; current selected basket has selection/survivorship bias. Price adjustment status unverified.';
  }else{
   const income=await get(def.symbol,'income');let balance=null,cash=null,ratios=null;
   if(['netDebtEbitda','inventoryGap','receivablesGap'].includes(m))balance=new Map((await get(def.symbol,'balance')).map(r=>[r.date,r]));

@@ -114,6 +114,8 @@ Production database and hosting usage draw on cloud allowances and may cost mone
 
 ## Updating later
 
+[Verify the running web build on iPhone and Replit](Web-Build.md) before relying on an update.
+
 Update the source in GitHub, pull the new commit using Replit’s Git pane, and publish again with the same production database and secrets. Importing a GitHub repository is not a promise of automatic deployment on every commit. Do not recreate the database for routine code updates.
 
 ## Troubleshooting and verification limits
