@@ -19,7 +19,7 @@ function publicUrl(value,def){
     const bulletin=def.id===CDS_ID&&url.origin==='https://tacirler.com.tr'&&/^\/gunluk-bulten--\d+\/?$/.test(url.pathname);
     const fred=url.origin==='https://fred.stlouisfed.org'&&(def.series||[]).some(id=>url.pathname==='/series/'+id);
     const treasury=url.origin==='https://home.treasury.gov'&&['/treasury-daily-interest-rate-xml-feed','/resource-center-data-chart-center/interest-rates','/resource-center-data-chart-center/interest-rates/pages/xml'].includes(url.pathname);
-    const backupPE=def.adapter==='sp500-pe'&&url.origin==='https://www.multpl.com'&&['/s-p-500-pe-ratio/table/by-year','/s-p-500-pe-ratio/table/by-month'].includes(url.pathname);
+    const backupPE=def.adapter==='sp500-pe'&&((url.origin==='https://www.multpl.com'&&['/s-p-500-pe-ratio/table/by-year','/s-p-500-pe-ratio/table/by-month'].includes(url.pathname))||(url.origin==='https://testfol.io'&&url.pathname==='/charts/s-p-500-pe-ratio/table/by-month'));
     if(!configured&&!bulletin&&!fred&&!treasury&&!backupPE)return null;
     url.search='';url.hash='';return url.href;
   }catch{return null;}
@@ -41,14 +41,15 @@ function publicFreshness(value){
 export function kpiDiagnostics(catalogue,snapshot,build,now=new Date()){
   if(!(now instanceof Date)||!Number.isFinite(now.getTime()))throw Error('Invalid diagnostic inspection time.');
   const cache=snapshot?.cache||{},selected=new Set(Array.isArray(snapshot?.state?.selected)?snapshot.state.selected:[]);
-  const names=new Set([...catalogue.map(k=>k.source),'FRED','Multpl / S&P reported earnings','U.S. Treasury','Imported CSV',
+  const names=new Set([...catalogue.map(k=>k.source),'FRED','Testfolio · trailing reported earnings','Testfolio and Multpl','Legacy P/E history / GuruFocus daily','Multpl / S&P reported earnings','U.S. Treasury','Imported CSV',
     'U.S. Treasury (recent) / FRED (history)','FRED (Treasury unavailable)','U.S. Treasury (cached; feed unavailable)']);
   for(const k of catalogue)if(k.symbol)names.add('Financial Modeling Prep · '+k.symbol);
   const kpis=catalogue.map(def=>{
     const series=cache[def.id],rows=Array.isArray(series?.observations)?series.observations:[];
     const valid=rows.filter(p=>p&&validDate(p.date)&&Number.isFinite(p.value));
     const last=latestObservation(rows);
-    const sourceName=[series?.latestSource,series?.source,def.source].find(s=>names.has(s))||def.source;
+    const legacyPE=def.id==='51'&&series?.sourceUrl?.startsWith('https://testfol.io/')?'Testfolio · trailing reported earnings':def.id==='51'&&series?.sourceUrl?.startsWith('https://www.multpl.com/')?'Multpl / S&P reported earnings':null;
+    const sourceName=[series?.latestSource,series?.source,legacyPE,def.source].find(s=>names.has(s))||def.source;
     return {
       id:def.id,name:def.name,selected:selected.has(def.id),adapter:def.adapter,
       frequency:def.frequency,unit:def.unit,series:def.series,configuredSource:def.source,

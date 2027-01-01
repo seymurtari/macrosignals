@@ -538,7 +538,7 @@ Earnings expectations and results, margins, equity breadth and volatility.
 
 | ID | KPI | Automatic source | History |
 |---|---|---|---|
-| 51 | S&P 500 trailing P/E ratio | [Testfolio monthly table](https://testfol.io/charts/s-p-500-pe-ratio/table/by-month), latest closing estimate and Multpl backup | Up to 20 years of revised monthly history |
+| 51 | S&P 500 trailing P/E ratio | [GuruFocus daily trailing P/E](https://www.gurufocus.com/economic_indicators/57/sp-500-pe-ratio), API key required | Up to 20 years revised history, legacy monthly averages retained |
 | 52 | S&P 500 price-to-cash-flow ratio | [State Street Index Characteristics](https://www.ssga.com/us/en/individual/etfs/state-street-spdr-sp-500-etf-trust-spy) | Dated snapshots accumulate from the first refresh; no historical backfill |
 
 Select both under Company earnings & equity markets. Use Refresh in the indicator details or Load free data. Enable **Refresh daily while MacroSignals is open** in Settings for daily updates. No API key is required. The web app must remain open and visible; this is not a server-side schedule.

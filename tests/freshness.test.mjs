@@ -177,15 +177,15 @@ test('freshness reporting does not change refresh scheduling or imported-data pr
   for(const historyQuality of ['user-first-release','import-revised'])assert.deepEqual(automaticIds([CDS],state,{[CDS.id]:{historyQuality}},new Map(),now),[]);
 });
 
-test('Selected P/E checks every six hours, retries failures hourly and respects preferences and imports',()=>{
+test('Selected P/E checks daily, retries failures twice daily and respects preferences and imports',()=>{
   const pe={id:'51',adapter:'sp500-pe'},state={selected:['51'],autoRefresh:true};
   const now=Date.parse('2026-12-29T12:00Z'),hour=3600000;
   const due=(series,attempt=0,settings=state)=>automaticIds([pe],settings,{'51':series},new Map([['51',attempt]]),now);
   assert.deepEqual(due(),['51']);
-  assert.deepEqual(due({retrievedAt:new Date(now-6*hour+1).toISOString()}),[]);
-  assert.deepEqual(due({retrievedAt:new Date(now-6*hour).toISOString()}),['51']);
-  assert.deepEqual(due({},now-hour+1),[]);
-  assert.deepEqual(due({},now-hour),['51']);
+  assert.deepEqual(due({retrievedAt:new Date(now-24*hour+1).toISOString()}),[]);
+  assert.deepEqual(due({retrievedAt:new Date(now-24*hour).toISOString()}),['51']);
+  assert.deepEqual(due({},now-12*hour+1),[]);
+  assert.deepEqual(due({},now-12*hour),['51']);
   assert.deepEqual(due({},0,{...state,autoRefresh:false}),[]);
   assert.deepEqual(due({},0,{...state,selected:[]}),[]);
   for(const historyQuality of ['user-first-release','import-revised'])assert.deepEqual(due({historyQuality}),[]);

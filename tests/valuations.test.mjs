@@ -1,13 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {parsePE,parsePCF,PCF_URL} from '../core/valuations.mjs';
+import {parsePE,parsePCF,PCF_URL,GURUFOCUS_PE_API} from '../core/valuations.mjs';
 import {fetchMetric} from '../core/providers.mjs';
 import {createApp} from '../web/server.mjs';
 const catalogue=JSON.parse(await readFile(new URL('../data/catalogue.json',import.meta.url),'utf8'));
 const stamp=d=>d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
 const date=new Date(),iso=date.toISOString().slice(0,10),yesterday=new Date(date.getTime()-86400000).toISOString().slice(0,10);
 const pe='<h1>S&amp;P 500 PE Ratio</h1><table id="datatable">'+Array.from({length:12},(_,i)=>{const d=i===0?date:new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()-i,1));return `<tr><td>${stamp(d)}</td><td>&#x2002;<abbr>†</abbr>25.2</td></tr>`;}).join('')+'</table>';
+const tradingDate=new Date();while([0,6].includes(tradingDate.getUTCDay()))tradingDate.setUTCDate(tradingDate.getUTCDate()-1);
+const guru={id:57,indicator:'S&P 500 PE Ratio',Data:[{date:tradingDate.toISOString().slice(0,10),value:24.691}]};
 const pcf=(value='18.5',day=stamp(date))=>`<section><h2>Fund Characteristics</h2><tr><th>Price/Cash Flow</th><td>999</td></tr></section><section><h2 class="comp-title">Index Characteristics <span class="date">as of ${day}</span></h2><table><tr><th>Price/Cash Flow</th><td>${value}</td></tr><tr><th>Price/Earnings</th><td>27</td></tr></table></section>`;
 test('Valuation parsers use the intended table, dated index ratio and reject malformed values',()=>{
  assert.equal(parsePE(pe).length,12);assert.equal(parsePE(pe)[0].value,25.2);
@@ -24,12 +26,12 @@ test('Latest valuations work independently of FRED mode; cash-flow snapshots mer
  await assert.rejects(fetchMetric(def,{previousSeries:{...old,historyQuality:'import-revised'}}),/Imported/);
  await assert.rejects(fetchMetric(def,{fetcher:async()=>new Response('',{status:403})}),/403/);
  await assert.rejects(fetchMetric(def,{fetcher:async()=>new Response(pcf('18','Jan 1, 2000'))}),/recent/);
- const history=await fetchMetric(catalogue.find(k=>k.id==='51'),{mode:'firstRelease',fetcher:async()=>new Response(pe)});assert.equal(history.observations.length,12);
+ const history=await fetchMetric(catalogue.find(k=>k.id==='51'),{mode:'firstRelease',guruFocusApiKey:'test-only',fetcher:async()=>Response.json(guru)});assert.equal(history.observations.length,1);
 });
 test('Authenticated web refresh connects both KPIs and preserves cache on provider failure',async()=>{
  let bad=false;const cache={};let state={mode:'latest',selected:['51','52']};
  const store={warnings:[],snapshot:async()=>({state,cache}),update:async p=>(state={...state,...p}),putSeries:async(id,s)=>{cache[id]=s;},close:async()=>{}};
- const password='valuation-test-long-password';const app=await createApp({env:{APP_PASSWORD:password},store,fetcher:async url=>new Response(bad?'blocked':String(url).includes('multpl')?pe:pcf(),{status:bad?403:200})});
+ const password='valuation-test-long-password';const app=await createApp({env:{APP_PASSWORD:password,GURUFOCUS_API_KEY:'test-only'},store,fetcher:async url=>bad?new Response('blocked',{status:403}):url===GURUFOCUS_PE_API?Response.json(guru):new Response(pcf())});
  await new Promise(r=>app.server.listen(0,'127.0.0.1',r));const url=`http://127.0.0.1:${app.server.address().port}`;
  try{
  const logged=await fetch(url+'/login',{method:'POST',headers:{Origin:url},body:new URLSearchParams({password}),redirect:'manual'});const cookie=logged.headers.get('set-cookie').split(';')[0];

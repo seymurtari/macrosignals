@@ -5,7 +5,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {createApp} from '../web/server.mjs';
 import {CDS_ID,fetchTurkeyCds} from '../core/turkey-cds.mjs';
 import {createFmpKpis} from '../core/fmp-kpis.mjs';
-import {fetchValuation,TESTFOLIO_URL,PE_URL,PE_YEAR_URL} from '../core/valuations.mjs';
+import {fetchValuation,TESTFOLIO_URL,PE_URL,GURUFOCUS_PE_API,GURUFOCUS_PE_URL} from '../core/valuations.mjs';
 import {today} from '../core/series.mjs';
 const catalogue=JSON.parse(await readFile(new URL('../data/catalogue.json',import.meta.url)));
 const def=id=>catalogue.find(k=>k.id===id);
@@ -16,12 +16,12 @@ const bulletin=heading+'<p>Türkiye 5 yıl vadeli CDS primleri 280 baz puan civa
 const secret='fixture-key-must-stay-private';
 const prices=symbol=>Array.from({length:202},(_,i)=>({symbol,date:new Date(Date.parse('2025-01-01')+i*86400000).toISOString().slice(0,10),price:symbol==='BRK-A'?100+i:100}));
 const auth='test-only-private-refresh-fixture';
-async function host(t,fetcher,cache={},autoRefresh=false,selected=['11',CDS_ID]){
+async function host(t,fetcher,cache={},autoRefresh=false,selected=['11',CDS_ID],guruFocusKey=secret){
  const writes=[];
  let state={mode:'latest',autoRefresh,selected};
  const store={snapshot:async()=>structuredClone({state,cache}),warnings:[],
    update:async p=>(state={...state,...p}),putSeries:async(id,s)=>{writes.push(id);cache[id]=s;},close:async()=>{}};
- const app=await createApp({env:{APP_PASSWORD:auth,FMP_API_KEY:secret},store,fetcher});
+ const app=await createApp({env:{APP_PASSWORD:auth,FMP_API_KEY:secret,GURUFOCUS_API_KEY:guruFocusKey},store,fetcher});
  await new Promise(resolve=>app.server.listen(0,'127.0.0.1',resolve));
  t.after(()=>app.close());
  const origin='http://127.0.0.1:'+app.server.address().port;
@@ -85,37 +85,21 @@ test('Dedicated CDS directory recovers a missed bulletin without following untru
  assert.equal(seen.length,3);assert.equal(seen.at(-1),'https://tacirler.com.tr/gunluk-bulten--5359');
  assert.equal(result.observations.at(-1).date,'2026-12-28');
 });
-const table=(annual=false)=>'<h1>S&amp;P 500 PE Ratio</h1><table id="datatable">'+Array.from({length:13},(_,i)=>{
- const day=new Date();
- if(i){day.setUTCDate(1);day.setUTCMonth(day.getUTCMonth()-(annual?12:1)*i);}
- const label=day.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
- return '<tr><td>'+label+'</td><td>'+(i?'20':'† (Estimate) 25.3')+'</td></tr>';
-}).join('')+'</table>';
-test('P/E recovers from a connection failure and keeps monthly frequency',async()=>{
- let calls=0;
- const result=await fetchValuation(def('51'),{fetcher:async url=>{if(url===TESTFOLIO_URL)return new Response('',{status:503});if(!calls++)throw Error(secret);return new Response(table());}});
- assert.equal(calls,2);assert.equal(result.observations.length,13);assert.equal(result.sourceUrl,PE_URL);
-});
-test('P/E backup uses only the newest estimate, keeps monthly history and refuses an older source',async()=>{
- const old={sourceUrl:PE_URL,historyQuality:'latest-revised',observations:[{date:'2025-12-02',value:22}]};
- const calls=[];
- const result=await fetchValuation(def('51'),{previousSeries:old,fetcher:async url=>{
-   calls.push(url);return url===PE_URL?new Response('',{status:503}):new Response(table(true));
- }});
- assert.deepEqual(calls,[TESTFOLIO_URL,PE_URL,PE_URL,PE_YEAR_URL]);
- assert.deepEqual(result.observations,[...old.observations,{date:today(),value:25.3}]);
- assert.equal(result.sourceUrl,PE_YEAR_URL);assert.match(result.providerWarning,/annual table/);
- await assert.rejects(fetchValuation(def('51'),{previousSeries:result,fetcher:async()=>new Response(table().replace(/<tr>.*?<\/tr>/,''))}),/older/);
-});
-test('P/E never retries denials, rate limits, cancellation or imports',async()=>{
- for(const status of [401,403,429]){
+const getPE=(opts={})=>fetchValuation(def('51'),{guruFocusApiKey:secret,...opts});
+test('P/E uses the authenticated API without webpage fallback, and sanitizes failures',async()=>{
+ for(const status of [401,403,404,429,503]){
   let calls=0;
-  await assert.rejects(fetchValuation(def('51'),{fetcher:async()=>{calls++;return new Response(secret,{status});}}),new RegExp(String(status)));
-  assert.equal(calls,2); // one attempt per independent host
+  await assert.rejects(getPE({fetcher:async(url,options)=>{calls++;assert.equal(url,GURUFOCUS_PE_API);assert.equal(options.headers.Authorization,secret);assert.equal(options.redirect,'error');return new Response(secret,{status});}}),
+   e=>e.message.includes(String(status))&&!e.message.includes(secret));
+  assert.equal(calls,1);
  }
+ await assert.rejects(getPE({fetcher:async()=>{throw Error(secret);}}),e=>/unreachable/.test(e.message)&&!e.message.includes(secret));
+});
+test('P/E never requests data without a key, on cancellation, or for imported histories',async()=>{
  const fetcher=async()=>assert.fail('unexpected request');
- await assert.rejects(fetchValuation(def('51'),{fetcher,signal:AbortSignal.abort()}),/cancelled/);
- await assert.rejects(fetchValuation(def('51'),{fetcher,previousSeries:{historyQuality:'import-revised'}}),/Imported/);
+ await assert.rejects(getPE({fetcher,signal:AbortSignal.abort()}),/cancelled/);
+ await assert.rejects(getPE({fetcher,previousSeries:{historyQuality:'import-revised'}}),/Imported/);
+ await assert.rejects(getPE({fetcher,guruFocusApiKey:''}),/GURUFOCUS_API_KEY/);
 });
 test('Full EOD close restores the exact restricted symbol without changing the six-name denominator',async()=>{
  const calls=[];
@@ -155,10 +139,6 @@ test('An unsuccessful price request can recover in five minutes while successful
  assert.equal(calls,7);clock+=300001;
  assert.equal((await c.fetchMetric(def(basket))).observations.length,3);assert.equal(calls,8);
 });
-test('An annual table without an explicit estimate cannot replace the monthly P/E',async()=>{
- await assert.rejects(fetchValuation(def('51'),{fetcher:async url=>url===PE_URL?new Response('',{status:503}):
-   new Response(table(true).replace('† (Estimate) ',''))}),/no dated/);
-});
 test('FMP Full EOD rejects different share classes and omits credentials from transport errors',async()=>{
  const c=createFmpKpis({apiKey:secret,fetcher:async url=>{
   const u=new URL(url),symbol=u.searchParams.get('symbol');
@@ -190,57 +170,67 @@ const lastWeekday=(days=0)=>{
  while([0,6].includes(day.getUTCDay()))day.setUTCDate(day.getUTCDate()-1);
  return day;
 };
-const stamp=(date,month='short')=>date.toLocaleDateString('en-US',{timeZone:'UTC',month,year:'numeric',...(month==='short'?{day:'numeric'}:{})});
-const monthlyPE=Array.from({length:24},(_,i)=>{
- const day=lastWeekday();
- day.setUTCDate(1);day.setUTCMonth(day.getUTCMonth()-i-3);
- return '<tr><th><time datetime="'+day.toISOString().slice(0,10)+'">'+stamp(day,'long')+'</time></th><td class="numeric">23.45</td></tr>';
-}).join('');
-const primaryPE=(day=lastWeekday())=>'<h1>S&amp;P 500 PE Ratio by Month</h1><span>Latest estimate · '+stamp(day)+'</span><strong>25.10</strong><table>'+monthlyPE+'</table>';
-test('Primary trailing P/E keeps prior monthly values and the dated estimate across refreshes',async()=>{
- const last=lastWeekday().toISOString().slice(0,10);
- const old={sourceUrl:PE_URL,historyQuality:'latest-revised',observations:[{date:monthlyPE.match(/datetime="([^"]+)/)[1],value:22}]};
- const run=previousSeries=>fetchValuation(def('51'),{previousSeries,fetcher:async url=>{
-  assert.equal(url,TESTFOLIO_URL);return new Response(primaryPE());
+const quoteDate=lastWeekday(1).toISOString().slice(0,10);
+const primaryPE=(day=quoteDate,value=24.691)=>({id:57,indicator:'S&P 500 PE Ratio',data:[
+ {date:'2024-01-02',value:20.1},{date:day,value}]});
+test('GuruFocus migration retains original monthly and estimate history, including a same-date collision',async()=>{
+ const old={sourceUrl:TESTFOLIO_URL,source:'Testfolio · trailing reported earnings',historyQuality:'latest-revised',observations:[
+  {date:'2024-01-01',value:22},{date:quoteDate,value:24.59,estimate:true,approximate:true,sourceUrl:TESTFOLIO_URL}]};
+ const before=structuredClone(old);
+ const run=previousSeries=>getPE({previousSeries,fetcher:async(url,opts)=>{
+  assert.equal(url,GURUFOCUS_PE_API);assert.equal(opts.headers.Authorization,secret);assert.ok(!url.includes(secret));
+  return Response.json(primaryPE());
  }});
  const result=await run(old);
- assert.equal(result.sourceUrl,TESTFOLIO_URL);
- assert.match(result.latestSource,/Testfolio/);
- assert.match(result.source,/Multpl/);
- assert.equal(result.observations.length,25);
- assert.deepEqual(result.observations.at(-2),old.observations[0]);
- assert.equal(result.observations.at(-1).date,last);
- assert.equal(result.observations.at(-1).value,25.1);
+ assert.equal(result.sourceUrl,GURUFOCUS_PE_URL);
+ assert.match(result.latestSource,/GuruFocus/);
+ assert.match(result.source,/Legacy/);
+ assert.deepEqual(result.peLegacyObservations,before.observations);
+ assert.deepEqual(result.observations,[before.observations[0],{date:quoteDate,value:24.691,sourceUrl:GURUFOCUS_PE_URL,valuationBasis:'daily-trailing'}]);
+ assert.deepEqual(old,before);
+ assert.deepEqual((await run(result)).peLegacyObservations,before.observations);
  assert.deepEqual((await run(result)).observations,result.observations);
 });
+test('GuruFocus preserves prior-month estimate as a separate archive and appends later daily readings',async()=>{
+ const last=lastWeekday(1),previous=new Date(last);previous.setUTCMonth(previous.getUTCMonth()-1);previous.setUTCDate(1);
+ const date=previous.toISOString().slice(0,10);
+ const old={historyQuality:'latest-revised',observations:[{date,value:23,estimate:true,sourceUrl:TESTFOLIO_URL}]};
+ const payload={...primaryPE(),data:[{date,value:24},...primaryPE().data.filter(p=>p.date>date)]};
+ const got=await getPE({previousSeries:old,fetcher:async()=>Response.json(payload)});
+ assert.equal(got.observations[0].value,24);assert.equal(got.peLegacyObservations[0].value,23);
+ assert.equal(got.observations.at(-1).value,24.691);
+});
 test('Reject mislabeled, duplicate, stale, malformed or regressing P/E and retain the cache',async()=>{
- const old={historyQuality:'latest-revised',sourceUrl:TESTFOLIO_URL,observations:[{date:today(),value:23}]};
- const before=structuredClone(old);
- for(const html of [primaryPE().replace('500 PE','500 Forward PE'),primaryPE()+primaryPE(),
-  primaryPE().replace('25.10','-4'),primaryPE().replace('25.10','25%'),
-  primaryPE(lastWeekday(12)),primaryPE(lastWeekday(1)),primaryPE(new Date(Date.now()+86400000))]){
-  await assert.rejects(fetchValuation(def('51'),{previousSeries:old,fetcher:async url=>url===TESTFOLIO_URL?new Response(html):new Response('',{status:403})}),/Cached P\/E retained/);
+ const old={historyQuality:'latest-revised',sourceUrl:TESTFOLIO_URL,observations:[{date:quoteDate,value:23}]};
+ const before=structuredClone(old),valid=primaryPE();
+ for(const payload of [{...valid,indicator:'S&P 500 PE Ratio with Forward Estimate'},{...valid,id:6061},
+  {...valid,data:[...valid.data,valid.data.at(-1)]},primaryPE(quoteDate,-4),primaryPE(quoteDate,'25%'),
+  primaryPE(lastWeekday(12).toISOString().slice(0,10)),primaryPE(lastWeekday(4).toISOString().slice(0,10)),
+  primaryPE(new Date(Date.now()+86400000).toISOString().slice(0,10)),{...valid,data:[]}]) {
+  await assert.rejects(getPE({previousSeries:old,fetcher:async()=>Response.json(payload)}),/GuruFocus/);
   assert.deepEqual(old,before);
  }
 });
-test('Authenticated bootstrap triggers the selected P/E without a manual refresh and diagnostics report it',async t=>{
+test('Authenticated bootstrap triggers selected P/E without manual refresh and diagnostics identify the actual provider',async t=>{
  const old={historyQuality:'latest-revised',sourceUrl:PE_URL,retrievedAt:'2024-01-02T00:00:00Z',observations:[{date:'2024-01-01',value:20}]};
  let calls=0;
- const app=await host(t,async url=>{assert.equal(url,TESTFOLIO_URL);calls++;return new Response(primaryPE());},
+ const app=await host(t,async(url,opts)=>{assert.equal(url,GURUFOCUS_PE_API);assert.equal(opts.headers.Authorization,secret);calls++;return Response.json(primaryPE());},
   {'51':old,[CDS_ID]:{retrievedAt:new Date().toISOString()}},true,['51']);
  const boot=await app.call('bootstrap');
  assert.equal(boot.result.cache['51'].refreshMode,'automatic');
- assert.equal(boot.result.cache['51'].observations.at(-1).value,25.1);
+ assert.equal(boot.result.cache['51'].observations.at(-1).value,24.691);
  assert.deepEqual(app.writes,['51']);
  const record=(await app.diagnostics()).result.kpis.find(k=>k.id==='51');
- assert.equal(record.refreshMode,'automatic');assert.equal(record.value,25.1);assert.equal(record.sourceUrl,TESTFOLIO_URL);assert.match(record.source,/Testfolio/);
- assert.equal(record.observationDate,lastWeekday().toISOString().slice(0,10));
+ assert.equal(record.refreshMode,'automatic');assert.equal(record.value,24.691);assert.equal(record.sourceUrl,GURUFOCUS_PE_URL);assert.match(record.source,/GuruFocus/);
+ assert.equal(record.observationDate,quoteDate);
+ assert.ok(!JSON.stringify(boot).includes(secret));
+ assert.match((await app.call('export-series','51-legacy')).result,/2024-01-01,20/);
  await app.call('bootstrap');await delay(40);assert.equal(calls,1);
 });
-test('P/E migration rechecks an unmarked cache once across concurrent loads, then respects manual results',async t=>{
- const legacy={historyQuality:'latest-revised',sourceUrl:TESTFOLIO_URL,retrievedAt:new Date().toISOString(),observations:[{date:lastWeekday().toISOString().slice(0,10),value:25}]};
+test('P/E migration automatically rechecks recent legacy cache once across concurrent loads',async t=>{
+ const legacy={historyQuality:'latest-revised',sourceUrl:TESTFOLIO_URL,refreshMode:'automatic',retrievedAt:new Date().toISOString(),observations:[{date:quoteDate,value:25}]};
  let calls=0;
- const app=await host(t,async url=>{assert.equal(url,TESTFOLIO_URL);calls++;await delay(60);return new Response(primaryPE());},
+ const app=await host(t,async url=>{assert.equal(url,GURUFOCUS_PE_API);calls++;await delay(60);return Response.json(primaryPE());},
    {'51':legacy,[CDS_ID]:{retrievedAt:new Date().toISOString()}},true,['51']);
  const results=await Promise.all([app.call('bootstrap'),app.call('bootstrap')]);
  for(const r of results)assert.equal(r.result.cache['51'].refreshMode,'automatic');
@@ -250,11 +240,29 @@ test('P/E migration rechecks an unmarked cache once across concurrent loads, the
  assert.equal(again.result.cache['51'].refreshMode,'manual');
  assert.equal(calls,2);
 });
-test('P/E bootstrap tolerates failure and does not stamp or repeatedly retry old data',async t=>{
+test('P/E bootstrap tolerates provider denial and does not stamp or repeatedly retry old data',async t=>{
  const old={historyQuality:'latest-revised',retrievedAt:'2024-01-02T00:00:00Z',observations:[{date:'2024-01-01',value:22}]};
  let calls=0;
- const app=await host(t,async url=>{if(url===TESTFOLIO_URL||url===PE_URL||url===PE_YEAR_URL)calls++;return new Response('',{status:403});},
+ const app=await host(t,async url=>{assert.equal(url,GURUFOCUS_PE_API);calls++;return new Response(secret,{status:403});},
   {'51':old,[CDS_ID]:{retrievedAt:new Date().toISOString()}},true,['51']);
  for(let i=0;i<2;i++)assert.deepEqual((await app.call('bootstrap')).result.cache['51'],old);
- assert.equal(calls,2);assert.deepEqual(app.writes,[]);
+ assert.equal(calls,1);assert.deepEqual(app.writes,[]);
+});
+test('Missing GuruFocus token suspends scheduled P/E; a manual attempt reports setup without scraping',async t=>{
+ const old={historyQuality:'latest-revised',sourceUrl:TESTFOLIO_URL,retrievedAt:'2024-01-02T00:00:00Z',observations:[{date:'2024-01-01',value:22}]};
+ let calls=0;
+ const app=await host(t,async()=>{calls++;throw Error('Unexpected provider request');},
+  {'51':old,[CDS_ID]:{retrievedAt:new Date().toISOString()},market:{historyQuality:'import-revised'},recession:{historyQuality:'import-revised'}},true,['51'],'');
+ const boot=await app.call('bootstrap');
+ assert.equal(boot.result.hasGuruFocusKey,false);assert.deepEqual(boot.result.cache['51'],old);
+ await delay(30);const r=await app.refresh('51');
+ assert.equal(r.ok,false);assert.match(r.error,/GURUFOCUS_API_KEY/);assert.equal(calls,0);assert.deepEqual(app.writes,[]);
+ const record=(await app.diagnostics()).result.kpis.find(k=>k.id==='51');
+ assert.match(record.source,/Testfolio/);assert.equal(record.sourceUrl,TESTFOLIO_URL);
+});
+test('Accept the documented uppercase Data shape and reject ambiguous envelopes',async()=>{
+ const {data,...other}=primaryPE();
+ const good=await getPE({fetcher:async()=>Response.json({...other,Data:data})});
+ assert.equal(good.observations.at(-1).value,24.691);
+ await assert.rejects(getPE({fetcher:async()=>Response.json({...other,data,Data:data})}),/unexpected/);
 });

@@ -132,15 +132,27 @@
     "priceDate": "2026-09-12"
   },
   {
+    "id": "gurufocus",
+    "name": "GuruFocus — S&P 500 trailing P/E",
+    "kind": "free",
+    "annualCost": "$0 free Data API tier (100 requests/month advertised; access must be verified)",
+    "coverage": "Daily trailing P/E, indicator 57; actual API entitlement pending",
+    "integration": "Server-side token, every 24 hours when selected and enabled",
+    "chrome": "Public reference chart; runtime uses only the authenticated API",
+    "url": "https://www.gurufocus.com/economic_indicators/57/sp-500-pe-ratio",
+    "note": "Confirm the API agreement permits private app storage. Do not enable paid overage or substitute forward P/E. Preserve earlier source data.",
+    "priceDate": "2027-01-01"
+  },
+  {
     "id": "testfolio",
     "name": "Testfolio — S&P 500 trailing P/E",
     "kind": "browser",
     "annualCost": "$0 public viewing",
     "coverage": "Monthly history and a dated estimate after each completed US trading session",
-    "integration": "Automatic checks every six hours when selected and enabled",
+    "integration": "Legacy reference only; automated webpage retrieval disabled",
     "chrome": "Public reference page",
     "url": "https://testfol.io/charts/s-p-500-pe-ratio/table/by-month",
-    "note": "The last close uses trailing reported earnings. Historical monthly prices use average closes. Existing Multpl history is preserved. Page changes may interrupt retrieval.",
+    "note": "Previously cached closing estimates and monthly averages are retained. Testfolio terms do not authorize automated page scraping; manual reference only.",
     "priceDate": "2026-12-29"
   },
   {
@@ -149,10 +161,10 @@
     "kind": "browser",
     "annualCost": "$0 public viewing; export entitlement unverified",
     "coverage": "Trailing as-reported P/E charts and historical tables",
-    "integration": "Backup for Testfolio when a current trailing P/E is unavailable",
+    "integration": "Legacy reference only; automated webpage retrieval disabled",
     "chrome": "Public reference pages",
     "url": "https://www.multpl.com/s-p-500-pe-ratio",
-    "note": "No API key required. Up to 20 years loaded. Revised/estimated data, not point-in-time. Public page changes or access restrictions can interrupt refresh.",
+    "note": "Previously cached history only. Revised/estimated data, not point-in-time. No automated webpage retrieval.",
     "priceDate": "2026-09-15"
   },
   {

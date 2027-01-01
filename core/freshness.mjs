@@ -3,6 +3,7 @@ import {DAY,validDate,latestObservation} from './series.mjs';
 import {TREASURY_FIELDS} from './treasury.mjs';
 import {expectedTreasuryDate} from './market-calendar.mjs';
 
+const defSource=(catalogue,id)=>catalogue.find(k=>k.id===id)?.url;
 const imported=s=>['user-first-release','import-revised'].includes(s?.historyQuality);
 export function refreshableIds(catalogue,selected,cache){
   return [...new Set([...selected,'market','recession'])].filter(id=>{
@@ -13,10 +14,12 @@ export function refreshableIds(catalogue,selected,cache){
 export function dueIds(catalogue,selected,cache,attempts=new Map(),now=Date.now()){
   return refreshableIds(catalogue,selected,cache).filter(id=>{
     if(id===CDS_ID)return now-Math.max(Date.parse(cache[id]?.retrievedAt)||0,attempts.get(id)||0)>=60*60_000;
-    // A missed P/E check should not suppress another attempt for a full day.
+    // GuruFocus has a 100-request monthly free tier. Normal daily checks
+    // and 12-hour failure spacing stay below it in one running instance.
     if(id==='51'){
-      const checked=Date.parse(cache[id]?.retrievedAt||'')||0;
-      return now-checked>=6*3_600_000&&now-(attempts.get(id)||0)>=3_600_000;
+      const legacy=cache[id]?.sourceUrl&&cache[id].sourceUrl!==defSource(catalogue,id);
+      const checked=legacy?0:Date.parse(cache[id]?.retrievedAt||'')||0;
+      return now-checked>=24*3_600_000&&now-(attempts.get(id)||0)>=12*3_600_000;
     }
     const last=Math.max(Date.parse(cache[id]?.retrievedAt||'')||0,attempts.get(id)||0);
     return now-last>=(TREASURY_FIELDS[id]?60:23*60)*60_000;

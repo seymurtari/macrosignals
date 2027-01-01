@@ -21,6 +21,7 @@ export async function createApp({env=process.env,fetcher=fetch,store:givenStore}
   const build=await readBuildInfo();
   const fmpKpis=createFmpKpis({apiKey:env.FMP_API_KEY||'',fetcher});
   const fmp=createFmpConnection({apiKey:env.FMP_API_KEY||'',fetcher});
+  const hasGuruFocusKey=!!env.GURUFOCUS_API_KEY?.trim();
   const password=env.APP_PASSWORD||'';
   if(password.length<20)throw Error('Set APP_PASSWORD in Secrets to a unique password of at least 20 characters.');
   const production=env.NODE_ENV==='production'||env.REPLIT_DEPLOYMENT==='1';
@@ -42,6 +43,7 @@ export async function createApp({env=process.env,fetcher=fetch,store:givenStore}
       const due=automaticIds(catalogue,state,cache,refreshAttempts);
       for(const id of due){
         if(closed)break;
+        if(id==='51'&&!hasGuruFocusKey)continue;
         // A manual refresh can finish while an earlier KPI in this batch runs.
         if(inFlight.has(id)||!automaticIds(catalogue,state,cache,refreshAttempts).includes(id))continue;
         try{await api('refresh-one',{id},true);}catch(e){console.warn(`Auto-refresh ${id}: ${e.message}`);}
@@ -71,7 +73,7 @@ export async function createApp({env=process.env,fetcher=fetch,store:givenStore}
           coverageStatus:'unavailable',coverageNote:error.message+' Any previous observations are preserved.',providerWarning:error.message};
       }
     }else{
-      series=await fetchMetric(def,{...options,apiKey:env.FRED_API_KEY||'',fetcher,
+      series=await fetchMetric(def,{...options,apiKey:env.FRED_API_KEY||'',guruFocusApiKey:env.GURUFOCUS_API_KEY||'',fetcher,
         signal:AbortSignal.any([shutdown.signal,AbortSignal.timeout(55000)])},new Map());
     }
     if(closed)throw Error('Server is shutting down.');
@@ -90,8 +92,8 @@ export async function createApp({env=process.env,fetcher=fetch,store:givenStore}
       const {state,cache}=snapshot,pe=cache['51'];
       // Revalidate legacy P/E rows once to record their refresh provenance.
       // Honor selection, the enable switch, import protection and retry limits.
-      const schedulingCache=pe&&!pe.refreshMode?{...cache,'51':{...pe,retrievedAt:null}}:cache;
-      if(automaticIds(catalogue,state,schedulingCache,refreshAttempts).includes('51')){
+      const schedulingCache=pe&&(!pe.refreshMode||pe.sourceUrl!==catalogue.find(k=>k.id==='51').url)?{...cache,'51':{...pe,retrievedAt:null}}:cache;
+      if(hasGuruFocusKey&&automaticIds(catalogue,state,schedulingCache,refreshAttempts).includes('51')){
         // Autoscale may suspend timers as soon as the HTTP response finishes.
         // Join any running check and return its new snapshot on the first load.
         // Slow providers must not hold up the entire dashboard indefinitely.
@@ -106,7 +108,7 @@ export async function createApp({env=process.env,fetcher=fetch,store:givenStore}
         finally{clearTimeout(timer);}
       }
       setTimeout(runAutoRefresh,0).unref();
-      return {catalogue,sources,...snapshot,state:restorePreferences(snapshot.state,defaults),hasKey:!!env.FRED_API_KEY,secureVault:false,warnings:store.warnings,version:build.version,build,platform:'web'};}
+      return {catalogue,sources,...snapshot,state:restorePreferences(snapshot.state,defaults),hasKey:!!env.FRED_API_KEY,hasGuruFocusKey,secureVault:false,warnings:store.warnings,version:build.version,build,platform:'web'};}
     if(name==='save'){const state=await store.update(validatedPatch(arg));if(arg?.autoRefresh)setTimeout(runAutoRefresh,0).unref();return state;}
     if(name==='refresh-one'){
       const def=catalogue.find(k=>k.id===arg?.id);if(!def||!['fred','sp500-pe','ssga','tacirler-cds','bundesbank','ecb','fmp'].includes(def.adapter))throw Error('This KPI requires CSV import.');
@@ -129,7 +131,7 @@ export async function createApp({env=process.env,fetcher=fetch,store:givenStore}
       const series={id:def.id,...parsed,historyQuality:arg.firstRelease?'user-first-release':'import-revised',source:'Imported CSV',sourceUrl:'',unit:def.unit,frequency:def.frequency,retrievedAt:new Date().toISOString(),transform:'already-in-displayed-units'};
       await store.putSeries(def.id,series);return series;
     }
-    if(name==='export-series'){const {cache}=await store.snapshot();if(!cache[arg])throw Error('Load data before exporting.');return exportCSV(cache[arg].observations);}
+    if(name==='export-series'){const {cache}=await store.snapshot();const rows=arg==='51-legacy'?cache['51']?.peLegacyObservations:cache[arg]?.observations;if(!Array.isArray(rows))throw Error('Load data before exporting.');return exportCSV(rows);}
     if(name==='restore-settings'){if(arg?.application!=='MacroSignals')throw Error('Choose a MacroSignals settings export.');return store.update(validatedPatch(arg.settings));}
     if(name==='backtest'){
       if(workers>=2)throw Error('An analysis is already running. Try again shortly.');

@@ -35,7 +35,7 @@ async function refresh(ids){
       if(controller.signal.aborted)break;
       const def=catalogue.find(k=>k.id===id);if(!['fred','sp500-pe','ssga','tacirler-cds','bundesbank','ecb'].includes(def.adapter)){errors.push({id,error:'CSV import required; no direct connection.'});done++;continue;}
       send({phase:'refresh',id,name:def.name,done,total:unique.length});
-      try{const series=await fetchMetric(def,{mode,apiKey,previousSeries:store.cache[id],fetcher:net.fetch,signal:AbortSignal.any([controller.signal,AbortSignal.timeout(55000)])},componentCache);await store.putSeries(id,series);updated.push(id);}
+      try{const series=await fetchMetric(def,{mode,apiKey,guruFocusApiKey:process.env.GURUFOCUS_API_KEY||'',previousSeries:store.cache[id],fetcher:net.fetch,signal:AbortSignal.any([controller.signal,AbortSignal.timeout(55000)])},componentCache);await store.putSeries(id,series);updated.push(id);}
       catch(e){errors.push({id,error:e.message});}
       finally{refreshAttempts.set(id,Date.now());}
       done++;send({phase:'refresh',done,total:unique.length,id,errors:errors.length});
@@ -60,13 +60,13 @@ if(ownsWorkspace)app.whenReady().then(async()=>{
   protocol.handle('app',request=>{try{const u=new URL(request.url);if(u.host!=='macrosignals')return new Response('Not found',{status:404});const p=path.resolve(root,'.'+decodeURIComponent(u.pathname));if(p!==root&&!p.startsWith(root+path.sep))return new Response('Forbidden',{status:403});return net.fetch(pathToFileURL(p).toString());}catch{return new Response('Invalid request',{status:400});}});
   session.defaultSession.setPermissionRequestHandler((_w,_p,callback)=>callback(false));
   session.defaultSession.setPermissionCheckHandler(()=>false);
-  handler('ms:bootstrap',async()=>({catalogue,sources,state:store.state,cache:store.cache,hasKey:!!await readKey(),secureVault:secureVault(),warnings:store.warnings,version:app.getVersion()}));
+  handler('ms:bootstrap',async()=>({catalogue,sources,state:store.state,cache:store.cache,hasKey:!!await readKey(),hasGuruFocusKey:!!process.env.GURUFOCUS_API_KEY?.trim(),secureVault:secureVault(),warnings:store.warnings,version:app.getVersion()}));
   handler('ms:save',async patch=>{const state=await store.update(validatedPatch(patch));if(patch?.autoRefresh)setTimeout(kickAuto,0).unref();return state;});
   handler('ms:refresh',refresh);
   handler('ms:cancel-refresh',()=>{activeRefresh?.abort();return true;});
   handler('ms:set-key',async key=>{if(typeof key!=='string'||key&&!/^[a-z0-9]{32}$/i.test(key))throw Error('Use the 32-character FRED API key.');sessionKey=key;const p=path.join(store.directory,'fred-key.enc');if(!key){await fs.rm(p,{force:true});return {saved:false,hasKey:false};}if(secureVault()){await fs.writeFile(p,safeStorage.encryptString(key),{mode:0o600});return {saved:true,hasKey:true};}return {saved:false,hasKey:true};});
   handler('ms:import',async(id,firstRelease)=>{if(!validIds.has(id))throw Error('Unknown indicator.');const r=await dialog.showOpenDialog(win,{filters:[{name:'CSV data',extensions:['csv']}],properties:['openFile']});if(r.canceled)return null;const stat=await fs.stat(r.filePaths[0]);if(stat.size>12_000_000)throw Error('CSV must be smaller than 12 MB.');const {parseSeriesCSV}=await coreModule('series.mjs'),parsed=parseSeriesCSV(await fs.readFile(r.filePaths[0],'utf8'),{firstRelease:!!firstRelease,indicatorId:id});const def=catalogue.find(k=>k.id===id);const series={id,...parsed,historyQuality:firstRelease?'user-first-release':'import-revised',source:'Imported: '+path.basename(r.filePaths[0]),sourceUrl:'',unit:def.unit,frequency:def.frequency,retrievedAt:new Date().toISOString(),transform:'already-in-displayed-units'};await store.putSeries(id,series);return series;});
-  handler('ms:export-series',async id=>{if(!validIds.has(id)||!store.cache[id])throw Error('Load data before exporting.');const {exportCSV}=await coreModule('series.mjs');return chooseSave('MacroSignals-'+id+'.csv',[{name:'CSV',extensions:['csv']}],exportCSV(store.cache[id].observations));});
+  handler('ms:export-series',async id=>{const rows=id==='51-legacy'?store.cache['51']?.peLegacyObservations:validIds.has(id)?store.cache[id]?.observations:null;if(!Array.isArray(rows))throw Error('Load data before exporting.');const {exportCSV}=await coreModule('series.mjs');return chooseSave('MacroSignals-'+id+'.csv',[{name:'CSV',extensions:['csv']}],exportCSV(rows));});
   handler('ms:export-research',async result=>{if(!lastResearch||result?.createdAt!==lastResearch.analysis.createdAt)throw Error('Run a historical test before exporting its research snapshot.');const payload={application:'MacroSignals',version:app.getVersion(),exportedAt:new Date().toISOString(),...lastResearch,catalogue,notes:'Frozen inputs from the completed analysis, even if data has since been refreshed. Source data retains its provider rights. Credentials are excluded.'};return chooseSave('MacroSignals-research.json',[{name:'Research bundle',extensions:['json']}],JSON.stringify(payload,null,2));});
   handler('ms:export-settings',()=>chooseSave('MacroSignals-settings.json',[{name:'Settings',extensions:['json']}],JSON.stringify({application:'MacroSignals',settings:store.state},null,2)));
   handler('ms:restore-settings',async()=>{const r=await dialog.showOpenDialog(win,{filters:[{name:'Settings',extensions:['json']}],properties:['openFile']});if(r.canceled)return null;const stat=await fs.stat(r.filePaths[0]);if(stat.size>100_000)throw Error('Settings file is too large.');const parsed=JSON.parse(await fs.readFile(r.filePaths[0],'utf8'));if(parsed.application!=='MacroSignals')throw Error('Choose a MacroSignals settings export.');return store.update(validatedPatch(parsed.settings));});
@@ -86,7 +86,7 @@ if(ownsWorkspace)app.whenReady().then(async()=>{
   });
   await createWindow();
   // Each cached series has its own retrieval time. The first check runs on open.
-  async function kickAuto(){if(activeRefresh)return;try{const {automaticIds}=await coreModule('freshness.mjs');const ids=automaticIds(catalogue,store.state,store.cache,refreshAttempts);if(ids.length)send({phase:'updated',...await refresh(ids)});}catch(e){send({phase:'error',error:e.message});}}
+  async function kickAuto(){if(activeRefresh)return;try{const {automaticIds}=await coreModule('freshness.mjs');const ids=automaticIds(catalogue,store.state,store.cache,refreshAttempts).filter(id=>id!=='51'||!!process.env.GURUFOCUS_API_KEY?.trim());if(ids.length)send({phase:'updated',...await refresh(ids)});}catch(e){send({phase:'error',error:e.message});}}
   setTimeout(kickAuto,0).unref();
   const timer=setInterval(kickAuto,60000);timer.unref();
   app.on('activate',()=>{if(BrowserWindow.getAllWindows().length===0)createWindow();});

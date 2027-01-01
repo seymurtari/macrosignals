@@ -1079,7 +1079,7 @@
   },
   {
     "category": "Earnings & markets",
-    "frequency": "monthly history + latest estimate",
+    "frequency": "daily trailing P/E + legacy monthly history",
     "series": [],
     "transform": "level",
     "unit": "multiple (x)",
@@ -1093,9 +1093,9 @@
     "id": "51",
     "rank": 51,
     "name": "S&P 500 trailing P/E ratio",
-    "source": "Testfolio · trailing reported earnings",
-    "url": "https://testfol.io/charts/s-p-500-pe-ratio/table/by-month",
-    "why": "Index price divided by trailing 12-month as-reported earnings. Testfolio estimates the latest multiple using the closing index level and trailing reported earnings. Monthly history uses average prices. Earlier Multpl observations are retained. Multpl serves as a backup. Revised history, not first-release data. Do not mix forward P/E or CAPE. High ratios indicate valuation sensitivity, not a stand-alone downturn timing signal; earnings near zero can distort P/E."
+    "source": "GuruFocus · trailing P/E",
+    "url": "https://www.gurufocus.com/economic_indicators/57/sp-500-pe-ratio",
+    "why": "GuruFocus daily trailing 12-month P/E, using its published index-level methodology. Requires an entitled API key. Earlier Testfolio and Multpl monthly averages and closing estimates remain in the cache and can be exported separately. Daily observations after migration are not equivalent to monthly averages. Revised history, not first-release data. Do not mix forward P/E or CAPE. High ratios indicate valuation sensitivity, not a stand-alone downturn timing signal; earnings near zero can distort P/E."
   },
   {
     "category": "Earnings & markets",
